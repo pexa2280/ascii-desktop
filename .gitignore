@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv/
+build/
+dist/
+backup_before_*/
+local_profile_before_release/
+settings.json
+running.pid
+*.log
+*.spec
