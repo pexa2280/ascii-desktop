@@ -28,6 +28,7 @@ from d3d11_core import (
     DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET,
 )
 from d3d11_scenes import SCENE_PRESETS
+from localization import LANGUAGES, detect_language, error_message, translate
 from scene_catalog import DEFAULT_LOOK, HOTKEYS, INTERVALS, SCENE_LIST, normalize_look
 from settings_gui import SettingsGUIController
 from wallpaper_renderer import Renderer
@@ -110,8 +111,21 @@ def clear_pid_file() -> None:
         pass
 
 
-def load_settings(is_laptop: bool, num_monitors: int) -> Dict[str, Any]:
+def read_settings() -> Dict[str, Any]:
+    try:
+        if os.path.getsize(SETTINGS_PATH) <= 1024 * 1024:
+            with open(SETTINGS_PATH, "r", encoding="utf-8-sig") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                return data
+    except (OSError, ValueError, RecursionError):
+        pass
+    return {}
+
+
+def load_settings(is_laptop: bool, num_monitors: int, *, data=None) -> Dict[str, Any]:
     defaults: Dict[str, Any] = {
+        "language": None,
         "scene": "abyssal",
         "scene2": "kronos",
         "scene3": "rift",
@@ -125,16 +139,12 @@ def load_settings(is_laptop: bool, num_monitors: int) -> Dict[str, Any]:
         "looks": {},
         "interval": 0,
     }
-    try:
-        if os.path.getsize(SETTINGS_PATH) <= 1024 * 1024:
-            with open(SETTINGS_PATH, "r", encoding="utf-8-sig") as f:
-                data = json.load(f)
-            if isinstance(data, dict):
-                if data.get("fps_mode") == "eco200":
-                    data["fps_mode"] = "auto"
-                defaults.update((k, data[k]) for k in defaults if k in data)
-    except Exception:
-        pass
+    data = read_settings() if data is None else data
+    defaults.update((k, data[k]) for k in defaults if k in data)
+    if defaults["fps_mode"] == "eco200":
+        defaults["fps_mode"] = "auto"
+    if defaults["language"] not in LANGUAGES:
+        defaults["language"] = detect_language()
     for flag in ("auto_pause", "battery_eco"):
         if type(defaults[flag]) is not bool:
             defaults[flag] = True
@@ -206,7 +216,10 @@ class WallpaperApp:
         self.native_hz: int = max((m.hz for m in self.monitors), default=60)
         self.has_battery, self.on_battery, self.battery_saver = get_power_status()
 
-        self.cfg = load_settings(is_laptop=self.has_battery, num_monitors=len(self.monitors))
+        raw = read_settings()
+        self.cfg = load_settings(self.has_battery, len(self.monitors), data=raw)
+        # Never let a benchmark, duplicate launch or --scene override write the initial profile.
+        self.initial_profile = self.cfg.copy() if raw.get("language") not in LANGUAGES else None
         if initial_scene in SCENE_PRESETS:
             self.cfg["scene"] = initial_scene
 
@@ -252,10 +265,16 @@ class WallpaperApp:
                 return m
         return self.monitors[0]
 
+    def _tray_title(self):
+        return "ASCII Desktop · " + translate(self.cfg["language"], "Настройки") + " (Ctrl+Alt+S)"
+
     def _build_tray_menu(self) -> pystray.Menu:
+        def tr(message):
+            return translate(self.cfg["language"], message)
+
         scene_items = [
             pystray.MenuItem(
-                f"{label}\tCtrl+Alt+{HOTKEYS[key]}",
+                f"{tr(label)}\tCtrl+Alt+{HOTKEYS[key]}",
                 self._action("scene", key),
                 checked=(lambda k: lambda _it: self.scene_key == k)(key),
                 radio=True,
@@ -267,16 +286,16 @@ class WallpaperApp:
         for index in range(2, min(3, len(self.monitors)) + 1):
             command = f"scene{index}"
             items = [
-                pystray.MenuItem(label, self._action(command, key), radio=True,
+                pystray.MenuItem(tr(label), self._action(command, key), radio=True,
                                  checked=lambda _it, k=key, cmd=command: self.cfg[cmd] == k)
                 for key, label in SCENE_LIST
             ]
             extra_screens.append(pystray.MenuItem(
-                f"Обои — {index}-й экран (режим «Разные»)", pystray.Menu(*items)))
+                tr("Обои — {index}-й экран (режим «Разные»)").format(index=index), pystray.Menu(*items)))
 
         mon_items = [
             pystray.MenuItem(
-                label,
+                tr(label),
                 self._action("monitor_mode", mode),
                 checked=(lambda m: lambda _it: self.monitor_mode == m)(mode),
                 radio=True,
@@ -284,20 +303,16 @@ class WallpaperApp:
             for mode, label in MONITOR_MODES
         ]
 
-        auto_label = (
-            "Авто-Эко Ноут (45 актив / 24 покой)"
-            if self.has_battery
-            else f"Авто-Эко ({self.native_hz} Гц актив / 45 покой)"
-        )
         fps_modes = [
-            ("auto", auto_label),
+            ("auto", tr("Авто-Эко ({active} FPS / {idle} в покое)").format(
+                active=int(self._auto_fps(True)), idle=int(self._auto_fps(False)))),
             ("120", "120 FPS (Плавно)"),
             ("60", "60 FPS (Тихий / Ноутбук)"),
             ("30", "30 FPS (Макс. экономия батареи)"),
         ]
         fps_items = [
             pystray.MenuItem(
-                label,
+                tr(label),
                 self._action("fps_mode", mode),
                 checked=(lambda m: lambda _it: self.fps_mode == m)(mode),
                 radio=True,
@@ -314,7 +329,7 @@ class WallpaperApp:
         ]
         dens_items = [
             pystray.MenuItem(
-                label,
+                tr(label),
                 self._action("density", val),
                 checked=(lambda d: lambda _it: abs(self.density - d) < 0.04)(val),
                 radio=True,
@@ -329,7 +344,7 @@ class WallpaperApp:
         ]
         pupil_items = [
             pystray.MenuItem(
-                label,
+                tr(label),
                 self._action("pupil_mode", val),
                 checked=(lambda pm: lambda _it: self._pupil_mode == pm)(val),
                 radio=True,
@@ -340,63 +355,67 @@ class WallpaperApp:
         top_items = []
         if self.gui is not None:
             top_items.append(
-                pystray.MenuItem("Открыть настройки (Ctrl+Alt+S)", self._action("open_gui"), default=True)
+                pystray.MenuItem(tr("Открыть настройки") + " (Ctrl+Alt+S)",
+                                 self._action("open_gui"), default=True)
             )
             top_items.append(pystray.Menu.SEPARATOR)
 
         return pystray.Menu(
             *top_items,
-            pystray.MenuItem("Обои — Главный экран (Ctrl+Alt+1…9, H)", pystray.Menu(*scene_items)),
+            pystray.MenuItem(tr("Обои — Главный экран") + " (Ctrl+Alt+1…9, H)", pystray.Menu(*scene_items)),
             *extra_screens,
-            pystray.MenuItem(f"Мониторы ({len(self.monitors)} шт., Ctrl+Alt+M)", pystray.Menu(*mon_items)),
-            pystray.MenuItem("Следующий цвет (Ctrl+Alt+C)", self._action("next_color")),
-            pystray.MenuItem("Зрачки (Рой Бездны)", pystray.Menu(*pupil_items)),
+            pystray.MenuItem(tr("Мониторы ({count} шт., Ctrl+Alt+M)").format(count=len(self.monitors)),
+                             pystray.Menu(*mon_items)),
+            pystray.MenuItem(tr("Следующая палитра") + " (Ctrl+Alt+C)", self._action("next_color")),
+            pystray.MenuItem(tr("Зрачки (Рой Бездны)"), pystray.Menu(*pupil_items)),
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Частота / Нагрузка", pystray.Menu(*fps_items)),
-            pystray.MenuItem("Плотность ASCII", pystray.Menu(*dens_items)),
+            pystray.MenuItem(tr("Частота / Нагрузка"), pystray.Menu(*fps_items)),
+            pystray.MenuItem(tr("Плотность ASCII"), pystray.Menu(*dens_items)),
             pystray.MenuItem(
-                "Автопауза под окнами/играми (0% ЦП)",
+                tr("Автопауза под окнами и играми"),
                 self._action("toggle_autopause"),
                 checked=lambda _it: self.auto_pause_enabled,
             ),
             pystray.MenuItem(
-                "Эко-режим от батареи (30 FPS / Пауза)",
+                tr("Эко-режим от батареи (30 FPS / Пауза)"),
                 self._action("toggle_battery_eco"),
                 checked=lambda _it: self.battery_eco_enabled,
             ),
             pystray.MenuItem(
-                "Автозагрузка с Windows",
+                tr("Запуск с Windows"),
                 self._action("toggle_autostart"),
                 checked=lambda _it: self.autostart_enabled,
             ),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem(
-                "Пауза (Ctrl+Alt+P)",
+                tr("Пауза") + " (Ctrl+Alt+P)",
                 self._action("toggle_pause"),
                 checked=lambda _it: self.manual_paused,
             ),
-            pystray.MenuItem("Выход (Ctrl+Alt+Q)", self._action("quit")),
+            pystray.MenuItem(tr("Выход") + " (Ctrl+Alt+Q)", self._action("quit")),
         )
 
     def _start_tray(self) -> None:
         self.tray = pystray.Icon(
             "ascii_desktop_d3d11",
             make_tray_icon_image(),
-            "ASCII Desktop · Ctrl+Alt+S",
+            self._tray_title(),
             menu=self._build_tray_menu(),
         )
         threading.Thread(target=self.tray.run, daemon=True).start()
 
-    def _compute_target_fps(self, active: bool) -> float:
-        if self.has_battery and self.battery_eco_enabled and self.on_battery:
-            if self.fps_mode == "auto":
+    def _auto_fps(self, active: bool) -> float:
+        if self.has_battery:
+            if self.battery_eco_enabled and self.on_battery:
                 return 24.0 if active else 15.0
-            return min(30.0, float(self.fps_mode))
+            return float(min(self.native_hz, 45)) if active else 24.0
+        return float(self.native_hz) if active else min(45.0, float(self.native_hz))
 
+    def _compute_target_fps(self, active: bool) -> float:
         if self.fps_mode == "auto":
-            if self.has_battery:
-                return float(min(self.native_hz, 45)) if active else 24.0
-            return float(self.native_hz) if active else min(45.0, float(self.native_hz))
+            return self._auto_fps(active)
+        if self.has_battery and self.battery_eco_enabled and self.on_battery:
+            return min(30.0, float(self.fps_mode))
         if self.fps_mode == "120":
             return 120.0
         if self.fps_mode == "60":
@@ -440,7 +459,7 @@ class WallpaperApp:
             self.cfg["looks"][key] = dict(look, custom=False)
 
     def _handle_commands(self):
-        changed = save = update_menu = False
+        changed = save = update_menu = rebuild = False
         while not self.cmd_queue.empty():
             cmd, val = self.cmd_queue.get_nowait()
             if cmd == "quit":
@@ -471,7 +490,10 @@ class WallpaperApp:
                 cmd, val = "monitor_mode", modes[(modes.index(self.monitor_mode) + 1) % len(modes)]
             if cmd in ("scene", "scene2", "scene3", "interval", "monitor_mode"):
                 self.transition = self.next_change = None
-            if cmd == "interval" and val in INTERVALS:
+            if cmd == "language" and val in LANGUAGES and val != self.cfg["language"]:
+                self.cfg["language"] = val
+                rebuild = True
+            elif cmd == "interval" and val in INTERVALS:
                 self.cfg["interval"] = val
             elif cmd == "reset_look" and val in SCENE_PRESETS:
                 self.cfg["looks"].pop(val, None)
@@ -508,6 +530,7 @@ class WallpaperApp:
                 self.auto_pause_enabled = self.cfg["auto_pause"] = not self.auto_pause_enabled
             elif cmd == "toggle_battery_eco":
                 self.battery_eco_enabled = self.cfg["battery_eco"] = not self.battery_eco_enabled
+                rebuild = True
             else:
                 continue
             save = True
@@ -516,7 +539,7 @@ class WallpaperApp:
                 self._save()
             self.refresh = True
             if update_menu:
-                self._update_tray()
+                self._update_tray(rebuild=rebuild)
             self.gui.notify_changed()
 
     def _save(self):
@@ -537,6 +560,7 @@ class WallpaperApp:
             try:
                 if rebuild:
                     self.tray.menu = self._build_tray_menu()
+                    self.tray.title = self._tray_title()
                 self.tray.update_menu()
             except OSError:
                 # Explorer may be restarting. pystray listens for TaskbarCreated.
@@ -568,6 +592,10 @@ class WallpaperApp:
         started = False
         failures = 0
         try:
+            if self.initial_profile is not None:
+                if not save_settings(self.initial_profile):
+                    self.save_due = time.perf_counter() + 0.25
+                self.initial_profile = None
             self._start_tray()
             while self.running:
                 now = time.perf_counter()
@@ -602,6 +630,7 @@ class WallpaperApp:
                     power = get_power_status()
                     if power != (self.has_battery, self.on_battery, self.battery_saver):
                         self.has_battery, self.on_battery, self.battery_saver = power
+                        self._update_tray(rebuild=True)
                         self.gui.notify_changed()
                     monitors = get_monitors(allow_fallback=False)
                     if monitors and monitors != self.monitors:
@@ -805,19 +834,27 @@ def main() -> None:
 
 def report_failure(exc: Exception, interactive=True) -> None:
     import traceback
-    detail = str(exc)[:600]
+    language = read_settings().get("language")
+    if language not in LANGUAGES:
+        language = detect_language()
+
+    def tr(message):
+        return translate(language, message)
+
     if isinstance(exc, GraphicsError):
-        detail = ("Требуется Direct3D 11 (Feature Level 11_0, Shader Model 5.0). "
-                  "Проверьте драйвер видеокарты.\n\n" + detail)
+        detail = tr("Требуется Direct3D 11 (Feature Level 11_0, Shader Model 5.0). "
+                    "Проверьте драйвер видеокарты.") + f"\n\nHRESULT {exc.hr:#010x}"
+    else:
+        detail = error_message(language, exc)
     path = os.path.join(HERE, "error.log")
     try:
         with open(path, "w", encoding="utf-8") as f:
             traceback.print_exception(type(exc), exc, exc.__traceback__, file=f)
-        detail += "\n\nЖурнал ошибки\n" + path
+        detail += "\n\n" + tr("Журнал ошибки") + "\n" + path
     except OSError:
         pass
     if interactive:
-        ctypes.windll.user32.MessageBoxW(None, "Не удалось запустить обои.\n\n" + detail,
+        ctypes.windll.user32.MessageBoxW(None, tr("Не удалось запустить обои.") + "\n\n" + detail,
                                          "ASCII Desktop", 0x10 | 0x10000)
     elif sys.stderr:
         traceback.print_exception(type(exc), exc, exc.__traceback__)

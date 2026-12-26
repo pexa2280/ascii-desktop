@@ -139,7 +139,7 @@ def tray(app):
         entries = list(submenu)
         assert len(entries) == len(host.SCENE_LIST)
         for item, (key, label) in zip(entries, host.SCENE_LIST):
-            assert label in item.text
+            assert host.translate(app.cfg["language"], label) in item.text
             item(None)
             app._handle_commands()
             assert getattr(app, attr) == key and item.checked

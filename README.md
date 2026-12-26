@@ -91,7 +91,9 @@ Hold **Ctrl + Alt** and press the key below a scene to put it on your main displ
 
 ## Controls
 
-The v1.0.0 interface is in Russian. Press **Ctrl + Alt + S** to open it. Your changes appear immediately.
+**Language.** Press **Ctrl + Alt + S** and choose **EN** or **RU** at the top of the window. Settings, the tray menu, shortcut descriptions and error messages switch immediately. The keys stay the same.
+
+On first launch, the app checks your Windows display language and home region. Russian and CIS locales default to Russian. All others default to English. Your choice is saved in `settings.json`.
 
 | Shortcut | Action |
 |:---|:---|
@@ -104,32 +106,32 @@ The v1.0.0 interface is in Russian. Press **Ctrl + Alt + S** to open it. Your ch
 
 ### Set the look
 
-In **Вид сцены** (Scene), pick ASCII, Braille, Blocks or Code. Choose a palette or click **Основной** and **Акцент** to set your own two colors. Each scene has five presets except Black Hole, which has four.
+In **Scene**, pick ASCII, Braille, Blocks or Code. Choose a palette or click **Primary** and **Accent** to set your own two colors. Each scene has five presets except Black Hole, which has four.
 
-Speed (0.25–2.5×), zoom (0.7–1.5×), brightness (5–150%), colors and glyphs are saved per scene. **Сбросить вид** resets the selected scene. Two displays showing the same scene share its settings.
+Speed (0.25–2.5×), zoom (0.7–1.5×), brightness (5–150%), colors and glyphs are saved per scene. **Reset scene** resets the selected scene. Two displays showing the same scene share its settings.
 
 <p align="center">
-  <a href="settings_preview.png"><img src="settings_preview.png" width="48%" alt="Scene settings with live preview"></a>
-  <a href="settings_colors.png"><img src="settings_colors.png" width="48%" alt="Two-color palette editor"></a>
+  <a href="docs/en/settings_preview.png"><img src="docs/en/settings_preview.png" width="48%" alt="Scene settings with live preview"></a>
+  <a href="docs/en/settings_colors.png"><img src="docs/en/settings_colors.png" width="48%" alt="Two-color palette editor"></a>
 </p>
 
 ### Use one to three displays
 
-Open [**Экраны и система** (Displays & system)](settings_system.png) to pick a layout.
+Open [**Displays & system**](docs/en/settings_system.png) to pick a layout.
 
 | Mode | What you see |
 |:---|:---|
-| Синхронно · Dual Sync | One scene on every display, reacting to the pointer across the bezels |
-| Панорама · Span | [One continuous scene](new_scenes_span_preview.png) across the virtual desktop |
-| Разные · Independent | Pick a display above the preview, then select its scene |
-| Главный · Primary only | Animate just the main display |
+| Dual Sync | One scene on every display, reacting to the pointer across the bezels |
+| Span | [One continuous scene](new_scenes_span_preview.png) across the virtual desktop |
+| Independent | Pick a display above the preview, then select its scene |
+| Primary | Animate just the main display |
 
-This tab also controls global character density (0.65–1.35×), automatic or fixed frame rates (30, 60 or 120 FPS), battery saving and startup with Windows. Turn on **Автосмена сцен** to crossfade every 15, 30 or 60 minutes. It starts off.
+This tab also controls global character density (0.65–1.35×), automatic or fixed frame rates (30, 60 or 120 FPS), battery saving and startup with Windows. Turn on **Scene rotation** to crossfade every 15, 30 or 60 minutes. It starts off.
 
 <details>
 <summary><strong>Portable settings and file verification</strong></summary>
 
-Settings live in `settings.json` next to the executable. When that folder is read-only, ASCII Desktop uses `%LOCALAPPDATA%\ASCII-Desktop`. Quit before copying the file to another PC. If you move the EXE, turn **Запуск с Windows** back on from the new location.
+Settings live in `settings.json` next to the executable. When that folder is read-only, ASCII Desktop uses `%LOCALAPPDATA%\ASCII-Desktop`. Quit before copying the file to another PC. If you move the EXE, turn **Start with Windows** back on from the new location.
 
 Run this in the download folder and compare the SHA-256 with the value below for v1.0.0.
 
@@ -137,7 +139,7 @@ Run this in the download folder and compare the SHA-256 with the value below for
 Get-FileHash .\ASCII-Desktop.exe -Algorithm SHA256
 ```
 
-`5b63efaa151ce01200cf4767195d95faf9cc3e5dd60e4f07fcda0495094b2e00`
+`c02f5da49c0ba253c833764c4f4dbc944fb90a8ed1a336eb13f6711bd462f39e`
 
 </details>
 
@@ -177,6 +179,6 @@ python -m venv .venv
 .\build_portable.bat
 ```
 
-The build writes `dist\ASCII-Desktop.exe`. To run from source, use `.\run_desktop_wallpaper.bat --windowed --settings`. To check all 40 scene and display-mode combinations, run `.\.venv\Scripts\python.exe tests\package_check.py` after building.
+The build writes `dist\ASCII-Desktop.exe`. To run from source, use `.\run_desktop_wallpaper.bat --windowed --settings`. Run `.\.venv\Scripts\python.exe tests\localization_check.py` to test both languages. To check all 40 scene and display-mode combinations, run `.\.venv\Scripts\python.exe tests\package_check.py` after building.
 
 [Renderer](wallpaper_renderer.py) · [Shaders](d3d11_scenes.py) · [Tests](tests) · [MIT license](LICENSE) · [Русский](README.ru.md)

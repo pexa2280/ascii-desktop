@@ -91,6 +91,10 @@
 
 ## Управление
 
+**Язык интерфейса.** Нажмите **Ctrl + Alt + S** и выберите **EN** или **RU** вверху окна. Язык настроек, меню в трее, подсказок по клавишам и сообщений об ошибках изменится сразу. Сами сочетания клавиш остаются прежними.
+
+При первом запуске приложение проверяет язык интерфейса и домашний регион Windows. Для России и стран СНГ выбирается русский, в остальных случаях английский. Ваш выбор сохраняется в `settings.json`.
+
 | Сочетание клавиш | Действие |
 |:---|:---|
 | Ctrl + Alt + S | Открыть настройки |
@@ -135,7 +139,7 @@
 Get-FileHash .\ASCII-Desktop.exe -Algorithm SHA256
 ```
 
-`5b63efaa151ce01200cf4767195d95faf9cc3e5dd60e4f07fcda0495094b2e00`
+`c02f5da49c0ba253c833764c4f4dbc944fb90a8ed1a336eb13f6711bd462f39e`
 
 </details>
 
@@ -177,6 +181,6 @@ python -m venv .venv
 .\build_portable.bat
 ```
 
-Готовый файл появится в `dist\ASCII-Desktop.exe`. Для запуска из исходников используйте `.\run_desktop_wallpaper.bat --windowed --settings`. После сборки команда `.\.venv\Scripts\python.exe tests\package_check.py` проверит все 40 сочетаний сцен и режимов мониторов.
+Готовый файл появится в `dist\ASCII-Desktop.exe`. Для запуска из исходников используйте `.\run_desktop_wallpaper.bat --windowed --settings`. Команда `.\.venv\Scripts\python.exe tests\localization_check.py` проверит оба языка. После сборки команда `.\.venv\Scripts\python.exe tests\package_check.py` проверит все 40 сочетаний сцен и режимов мониторов.
 
 [Рендерер](wallpaper_renderer.py) · [Шейдеры](d3d11_scenes.py) · [Тесты](tests) · [Лицензия MIT](LICENSE) · [English](README.md)

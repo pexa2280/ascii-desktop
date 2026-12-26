@@ -4,6 +4,7 @@ from __future__ import annotations
 import ctypes
 import os
 
+from localization import LANGUAGES, translate
 from scene_catalog import CATALOG, DEFAULT_LOOK, HOTKEYS, INTERVALS, LIMITS, STYLES, SWATCHES, rgb
 
 
@@ -145,7 +146,7 @@ class SettingsView:
         self.scale = fit_scale(root.winfo_fpixels("1i"), sw, sh)
         w, h = self.px(WIDTH), self.px(HEIGHT)
         x, y = area.left + (sw - w) // 2, area.top + max(4, (sh - h - 36) // 2)
-        root.title("ASCII Desktop  •  Настройки")
+        self.set_title()
         root.resizable(False, False)
         root.geometry(f"{w}x{h}+{x}+{y}")
         root.configure(bg=DARK)
@@ -235,7 +236,10 @@ class SettingsView:
                     if state["revision"] < self.revision:
                         state["looks"] = self.state["looks"]
                     old_key = self.scene()
+                    old_language = self.state["language"]
                     self.state = state
+                    if old_language != state["language"]:
+                        self.set_title()
                     if self.slot >= len(state["monitors"]):
                         self.slot = 0
                     if self.scene() != old_key:
@@ -252,12 +256,18 @@ class SettingsView:
             self.paint()
         self.root.after(25, self.poll)
 
+    def tr(self, message):
+        return translate(self.state["language"], message)
+
+    def set_title(self):
+        self.root.title("ASCII Desktop  •  " + self.tr("Настройки"))
+
     def px(self, n):
         return round(n * self.scale)
 
     def text(self, x, y, label, size=14, color=FG, bold=False, anchor="w", mono=False):
         font = "Consolas" if mono else ("Segoe UI Semibold" if bold else "Segoe UI")
-        self.canvas.create_text(self.px(x), self.px(y), anchor=anchor, text=label,
+        self.canvas.create_text(self.px(x), self.px(y), anchor=anchor, text=self.tr(label),
                                 fill=color, font=(font, -self.px(size)))
 
     def line(self, x1, y1, x2, y2, color=LINE, width=1):
@@ -314,7 +324,10 @@ class SettingsView:
         self.line(42, 44, 50, 44, DARK, 3)
         self.text(74, 35, "ASCII Desktop", 23, FG, True)
         mons = sorted(s["monitors"], key=lambda monitor: not monitor[0])
-        self.text(248, 37, "  /  ".join(f"{hz} Гц" for _, hz in mons), 14, MUTED)
+        unit = self.tr("Гц")
+        self.text(248, 37, "  /  ".join(f"{hz} {unit}" for _, hz in mons), 14, MUTED)
+        self.segments(486, 19, 118, [(lang, lang.upper()) for lang in LANGUAGES],
+                      "language", s["language"])
         pause = s["paused"]
         self.dot(638, 37, 4, "#ffc874" if pause else ACCENT)
         self.text(651, 36, "На паузе" if pause else "Работает", 14, MUTED)
@@ -346,7 +359,8 @@ class SettingsView:
             self.shortcuts()
         else:
             self.controls(scene, idx)
-        self.button(20, 612, 188, 34, "К настройкам" if self.help else "Горячие клавиши   ?", "help")
+        self.button(20, 612, 188, 34,
+                    "К настройкам" if self.help else self.tr("Горячие клавиши") + "   ?", "help")
         hint = "Изменения применяются сразу"
         if self.slot and len(mons) > 1 and s["monitor_mode"] != "independent":
             hint = "Выбор сцены включит режим «Разные»"
@@ -527,7 +541,8 @@ class SettingsView:
             self.text(410, 505, "Палитра", 14, MUTED)
             self.text(878, 505, label, 14, ACCENT, anchor="e")
         self.line(410, 535, 878, 535)
-        self.text(410, 564, "Для сцены «" + dict(SCENES)[scene] + "»", 13, MUTED)
+        name = self.tr(dict(SCENES)[scene])
+        self.text(410, 564, self.tr("Для сцены «{scene}»").format(scene=name), 13, MUTED)
         self.button(703, 548, 175, 34, "Сбросить вид", "reset_look", scene)
 
     def system_controls(self):
@@ -538,11 +553,14 @@ class SettingsView:
         self.segments(410, 173, 468, MODES, "monitor_mode", s["monitor_mode"])
         self.text(410, 237, "Автосмена сцен", 16, FG, True)
         self.text(878, 238, "Плавный переход", 13, MUTED, anchor="e")
-        self.segments(410, 257, 468, [(m, f"{m} мин" if m else "Выкл.") for m in INTERVALS],
+        unit = self.tr("мин")
+        self.segments(410, 257, 468, [(m, f"{m} {unit}" if m else "Выкл.") for m in INTERVALS],
                       "interval", s["interval"])
         self.text(410, 321, "Частота кадров", 16, FG, True)
-        info = (f'До {s["auto_active"]} FPS  /  {s["auto_idle"]} в покое'
-                if s["fps_mode"] == "auto" else "Фиксированная частота")
+        info = "Фиксированная частота"
+        if s["fps_mode"] == "auto":
+            info = self.tr("До {active} FPS  /  {idle} в покое").format(
+                active=s["auto_active"], idle=s["auto_idle"])
         self.text(878, 322, info, 13, MUTED, anchor="e")
         self.segments(410, 341, 468, [("auto", "Авто-Эко"), ("120", "120 FPS"),
                       ("60", "60 FPS"), ("30", "30 FPS")], "fps_mode", s["fps_mode"])
