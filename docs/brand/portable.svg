@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="30" viewBox="0 0 100 30" role="img" aria-label="Portable">
+  <rect x=".5" y=".5" width="99" height="29" rx="6" fill="#0B151D" stroke="#29434B"/>
+  <g fill="none" stroke="#6EFBD1" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m17 6-5 5v8l5 5 5-5v-8ZM12 13h10M16 10v1m2-1v1"/></g>
+  <text x="33" y="20" font-family="Segoe UI,Arial,sans-serif" font-weight="600" font-size="13" fill="#E5F2F3">Portable</text>
+</svg>

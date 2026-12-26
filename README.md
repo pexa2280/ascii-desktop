@@ -1,77 +1,175 @@
-# ASCII Desktop
+<p align="center"><strong>English</strong> · <a href="README.ru.md">Русский</a> &emsp; <a href="#gallery">Gallery</a> · <a href="#controls">Controls</a> · <a href="#performance">Benchmarks</a></p>
 
-> **Ultra-lightweight native Direct3D 11 / HLSL live ASCII wallpapers for Windows 10 & 11** — zero Electron, zero Chromium, zero Pygame, zero Wallpaper Engine.
+<p align="center">
+  <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/still/cover.webp"><img src="docs/media/cover.webp" width="100%" alt="ASCII Desktop — Black Hole, Kronos, Rift and Skyline"></picture>
+</p>
 
-![Windows 10/11](https://img.shields.io/badge/OS-Windows%2010%20%2F%2011%20x64-0078D6?style=flat-square)
-![Direct3D 11](https://img.shields.io/badge/Renderer-Direct3D%2011%20%2F%20HLSL-10B981?style=flat-square)
-![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
+<p align="center"><strong>ASCII Desktop</strong> turns your Windows desktop into ten interactive scenes drawn with text.</p>
 
-🇬🇧 **English** | 🇷🇺 **[Русская версия ниже](#русская-версия)**
+<p align="center">
+  <a href="https://github.com/pexa2280/ascii-desktop/releases/download/v1.0.0/ASCII-Desktop.exe"><img src="docs/brand/download-en.svg" width="260" alt="Download for Windows"></a><br>
+  <a href="https://github.com/pexa2280/ascii-desktop/releases/download/v1.0.0/ASCII-Desktop.exe">ASCII-Desktop.exe</a> &nbsp;·&nbsp; <a href="https://github.com/pexa2280/ascii-desktop/releases/tag/v1.0.0">v1.0.0</a> &nbsp;·&nbsp; x64 &nbsp;·&nbsp; 24.7 MiB
+</p>
 
----
+<p align="center">
+  <img src="docs/brand/windows.svg" alt="Windows 10 / 11" height="30">
+  <img src="docs/brand/d3d11.svg" alt="Direct3D 11" height="30">
+  <img src="docs/brand/portable.svg" alt="Portable" height="30">
+  <a href="LICENSE"><img src="docs/brand/mit.svg" alt="MIT License" height="30"></a>
+</p>
 
-## Highlights
+**First run.** Double-click `ASCII-Desktop.exe`. Press **Ctrl + Alt + S** for settings or launch the file again. Closing settings leaves the wallpaper running. Press **Ctrl + Alt + Q** to quit.
 
-- **10 Interactive 3D & Procedural GPU Scenes** — from gravitational-lensing black holes and ringed gas giants to floating cyberpunk megacities and abyssal eyes that follow your cursor.
-- **Ultra-Low Footprint** — runs natively via Win32 + Direct3D 11 (`DXGI_SWAP_EFFECT_FLIP_DISCARD`) with precompiled shader bytecode: **~10–27 MB RAM**, **~0.4–2.5% CPU**, **~5–8% GPU** even at **200 Hz**, and **0% when auto-paused** behind fullscreen/maximized apps.
-- **4 Render Styles on the Fly** — switch any scene instantly between **ASCII**, **Braille**, **Blocks**, and **Code**.
-- **Full Per-Scene Customization** — live sliders for **Speed** (`0.25×–2.5×`), **Zoom** (`0.7×–1.5×`), **Brightness** (`5–150%`), **ASCII Density**, 5 curated palettes + **Custom Dual-Color Picker**, and optional timed scene rotation (`15 / 30 / 60 min`).
-- **True Multi-Monitor (1–3 Displays)** — `Dual Sync`, `32:9 Panorama Span`, `Independent` (different scene per display), or `Primary Only`, with **per-monitor auto-pause** and **laptop battery eco-mode**.
-- **Windows 10 & 11 24H2 Ready** — supports both classic `WorkerW` and Windows 11 24H2 Raised Desktop, Per-Monitor DPI (`100%–200%`), hybrid laptop GPUs, and sleep/Explorer recovery.
-- **Single Portable `.exe`** — no Python or shader compiler required to run the release binary.
+You need 64-bit Windows 10 or 11 and a GPU with Direct3D feature level 11_0 and Shader Model 5.0. The portable build includes Python and all 15 compiled shaders.
 
-![Settings UI](settings_preview.png)
+## Gallery
 
----
+Hold **Ctrl + Alt** and press the key below a scene to put it on your main display. These loops come from the Direct3D renderer with a simulated mouse path.
 
-## 10 Included Scenes
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/still/blackhole.webp"><img src="docs/media/blackhole.webp" width="448" alt="Black Hole — Tilt the glowing accretion disk."></picture><br>
+      <kbd>7</kbd> &nbsp; <strong>Black Hole</strong><br>
+      Tilt the glowing accretion disk.
+    </td>
+    <td width="50%" valign="top">
+      <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/still/kronos.webp"><img src="docs/media/kronos.webp" width="448" alt="Kronos — Follow the moons as they cross the rings."></picture><br>
+      <kbd>8</kbd> &nbsp; <strong>Kronos</strong><br>
+      Follow the moons as they cross the rings.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/still/rift.webp"><img src="docs/media/rift.webp" width="448" alt="Rift — Orbit the split core of a levitating monolith."></picture><br>
+      <kbd>9</kbd> &nbsp; <strong>Rift</strong><br>
+      Orbit the split core of a levitating monolith.
+    </td>
+    <td width="50%" valign="top">
+      <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/still/skyline.webp"><img src="docs/media/skyline.webp" width="448" alt="Skyline — Follow the trains around a floating city."></picture><br>
+      <kbd>5</kbd> &nbsp; <strong>Skyline</strong><br>
+      Follow the trains around a floating city.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/still/genesis.webp"><img src="docs/media/genesis.webp" width="448" alt="Genesis — Watch particles join a turning double helix."></picture><br>
+      <kbd>6</kbd> &nbsp; <strong>Genesis</strong><br>
+      Watch particles join a turning double helix.
+    </td>
+    <td width="50%" valign="top">
+      <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/still/hyperdrive.webp"><img src="docs/media/hyperdrive.webp" width="448" alt="Hyperdrive — Steer through a tunnel of light."></picture><br>
+      <kbd>H</kbd> &nbsp; <strong>Hyperdrive</strong><br>
+      Steer through a tunnel of light.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/still/ferro.webp"><img src="docs/media/ferro.webp" width="448" alt="Ferrofluid — Pull metallic spikes toward your pointer."></picture><br>
+      <kbd>3</kbd> &nbsp; <strong>Ferrofluid</strong><br>
+      Pull metallic spikes toward your pointer.
+    </td>
+    <td width="50%" valign="top">
+      <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/still/waves.webp"><img src="docs/media/waves.webp" width="448" alt="Liquid Waves — Trace a wake across a glossy surface."></picture><br>
+      <kbd>4</kbd> &nbsp; <strong>Liquid Waves</strong><br>
+      Trace a wake across a glossy surface.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/still/abyssal.webp"><img src="docs/media/abyssal.webp" width="448" alt="Abyssal Swarm — Seventeen eyes track your pointer."></picture><br>
+      <kbd>1</kbd> &nbsp; <strong>Abyssal Swarm</strong><br>
+      Seventeen eyes track your pointer.
+    </td>
+    <td width="50%" valign="top">
+      <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/still/crimson.webp"><img src="docs/media/crimson.webp" width="448" alt="Crimson Eye — Look closely as the pupil narrows."></picture><br>
+      <kbd>2</kbd> &nbsp; <strong>Crimson Eye</strong><br>
+      Look closely as the pupil narrows.
+    </td>
+  </tr>
+</table>
 
-| # | Hotkey | Scene | Description |
-|---:|---|---|---|
-| 1 | `Ctrl+Alt+1` | **Abyssal Swarm** *(Рой Бездны)* | 17 anatomical 3D eyes emerging from darkness with eyelids, lashes, blinking, parallax depth, and pupil dilation |
-| 2 | `Ctrl+Alt+2` | **Crimson Eye** *(Багровый глаз)* | Close-up detailed 3D eye with corneal reflection, iris fibers, sclera vessels, and mirrored dual-screen mode |
-| 3 | `Ctrl+Alt+3` | **Ferrofluid** *(Феррожидкость)* | Full-screen dark metallic magnetic liquid with reactive 3D spikes following the cursor |
-| 4 | `Ctrl+Alt+4` | **Liquid Waves** *(Жидкие волны)* | Multi-layered glossy metallic waves with gentle cursor ripples and optional iridescent oil sheen |
-| 5 | `Ctrl+Alt+5` | **Skyline** *(Небоград)* | Floating nocturnal cyberpunk megacity with overhead rail loops, street traffic, and 3D orbit camera |
-| 6 | `Ctrl+Alt+6` | **Genesis** *(Генезис)* | Rotating 3D double-helix assembling from floating particles with glowing energy pulses |
-| 7 | `Ctrl+Alt+7` | **Black Hole "Gargantua"** *(Чёрная дыра)* | Gravitational-lensing black hole with relativistic accretion disk and photon ring |
-| 8 | `Ctrl+Alt+8` | **Kronos** *(Кронос)* | Ringed gas giant with Cassini divisions, real planetary shadows across the rings, and orbiting moons |
-| 9 | `Ctrl+Alt+9` | **Rift** *(Разлом)* | Fractured floating 3D monolith with orbiting obelisks, plasma core, and electric arcs |
-| 10 | `Ctrl+Alt+H` | **Hyperdrive** *(Гипертоннель)* | High-speed volumetric 3D light tunnel reacting to cursor steering |
+## Controls
 
-![Skyline & Genesis](new_scenes_preview.png)
-
-![Remastered Classics](remaster_preview.png)
-
-More previews: [Custom Color Picker](settings_colors.png) · [Display & System Tab](settings_system.png) · [Dual-Monitor Panoramas](new_scenes_span_preview.png)
-
----
-
-## Quick Start
-
-1. Download **`ASCII-Desktop.exe`** from the **[Releases](../../releases)** page.
-2. Double-click to launch (lives cleanly in the system tray).
-3. Press **`Ctrl + Alt + S`** (or double-click the tray icon) to open Settings.
-
-> **Requirements:** Windows 10 or Windows 11 (64-bit) with a Direct3D 11 (`Feature Level 11_0` / Shader Model 5.0) GPU (AMD, NVIDIA, or Intel).  
-> Settings (`settings.json`) are saved beside the `.exe` in portable mode, or automatically fall back to `%LOCALAPPDATA%\ASCII-Desktop` if the folder is read-only.
-
-### Global Hotkeys
+The v1.0.0 interface is in Russian. Press **Ctrl + Alt + S** to open it. Your changes appear immediately.
 
 | Shortcut | Action |
-|---|---|
-| `Ctrl + Alt + S` | Open Settings GUI |
-| `Ctrl + Alt + 1…9`, `H` | Switch Scene (1–10) |
-| `Ctrl + Alt + C` | Next Color Palette |
-| `Ctrl + Alt + M` | Cycle Multi-Monitor Mode |
-| `Ctrl + Alt + P` | Pause / Resume |
-| `Ctrl + Alt + Q` | Quit |
+|:---|:---|
+| Ctrl + Alt + S | Open settings |
+| Ctrl + Alt + 1–9 or Ctrl + Alt + H | Select a scene. H opens Hyperdrive |
+| Ctrl + Alt + C | Cycle the palette |
+| Ctrl + Alt + M | Cycle display modes |
+| Ctrl + Alt + P | Pause or resume |
+| Ctrl + Alt + Q | Quit ASCII Desktop |
 
----
+### Set the look
 
-## Build from Source
+In **Вид сцены** (Scene), pick ASCII, Braille, Blocks or Code. Choose a palette or click **Основной** and **Акцент** to set your own two colors. Each scene has five presets except Black Hole, which has four.
 
-Requires 64-bit **Python 3.10+** (with Tkinter) and Windows `d3dcompiler_47.dll` (built into Windows 10/11):
+Speed (0.25–2.5×), zoom (0.7–1.5×), brightness (5–150%), colors and glyphs are saved per scene. **Сбросить вид** resets the selected scene. Two displays showing the same scene share its settings.
+
+<p align="center">
+  <a href="settings_preview.png"><img src="settings_preview.png" width="48%" alt="Scene settings with live preview"></a>
+  <a href="settings_colors.png"><img src="settings_colors.png" width="48%" alt="Two-color palette editor"></a>
+</p>
+
+### Use one to three displays
+
+Open [**Экраны и система** (Displays & system)](settings_system.png) to pick a layout.
+
+| Mode | What you see |
+|:---|:---|
+| Синхронно · Dual Sync | One scene on every display, reacting to the pointer across the bezels |
+| Панорама · Span | [One continuous scene](new_scenes_span_preview.png) across the virtual desktop |
+| Разные · Independent | Pick a display above the preview, then select its scene |
+| Главный · Primary only | Animate just the main display |
+
+This tab also controls global character density (0.65–1.35×), automatic or fixed frame rates (30, 60 or 120 FPS), battery saving and startup with Windows. Turn on **Автосмена сцен** to crossfade every 15, 30 or 60 minutes. It starts off.
+
+<details>
+<summary><strong>Portable settings and file verification</strong></summary>
+
+Settings live in `settings.json` next to the executable. When that folder is read-only, ASCII Desktop uses `%LOCALAPPDATA%\ASCII-Desktop`. Quit before copying the file to another PC. If you move the EXE, turn **Запуск с Windows** back on from the new location.
+
+Run this in the download folder and compare the SHA-256 with the value below for v1.0.0.
+
+```powershell
+Get-FileHash .\ASCII-Desktop.exe -Algorithm SHA256
+```
+
+`5b63efaa151ce01200cf4767195d95faf9cc3e5dd60e4f07fcda0495094b2e00`
+
+</details>
+
+## Performance
+
+**Radeon RX 480 · Windows 11 · two 1920 × 1080 displays at 200 Hz and 60 Hz.** Dual Sync, 1.35× density, active Auto Eco and a moving simulated cursor.
+
+| Scene | GPU 3D | CPU | RAM (MiB) | FPS per display |
+|:---|---:|---:|---:|---:|
+| Black Hole | 10.39% | 1.57% | 44.9 | 200.0 / 59.9 |
+| Kronos | 6.33% | 1.24% | 45.1 | 199.3 / 60.1 |
+| Rift | 7.57% | 1.13% | 45.2 | 199.8 / 60.0 |
+| Skyline | 6.83% | 1.08% | 45.2 | 199.9 / 60.1 |
+| Genesis | 7.59% | 1.34% | 45.6 | 200.1 / 60.0 |
+| Hyperdrive | 6.36% | 1.43% | 44.9 | 199.9 / 60.0 |
+| Ferrofluid | 6.70% | 1.17% | 45.1 | 200.1 / 60.0 |
+| Liquid Waves | 7.82% | 1.82% | 45.2 | 199.0 / 60.0 |
+| Abyssal Swarm | 6.91% | 2.04% | 46.3 | 198.5 / 59.9 |
+| Crimson Eye | 6.68% | 1.82% | 46.4 | 199.9 / 60.0 |
+
+<details>
+<summary><strong>How to read these numbers</strong></summary>
+
+We used [dual_bench.py](tests/dual_bench.py) with both windows hidden. Each scene ran in a fresh Python process with the settings window closed, tray disabled and auto-pause off. After three seconds of warm-up, the test collected ten one-second samples. For each sample we took the highest Windows GPU Engine 3D reading for that process, then averaged the ten values. CPU is the share of total logical CPU capacity. RAM is the mean working set. FPS counts submitted frames per display.
+
+See the [individual samples](docs/v1.0.0-benchmark.csv) for this PC. Hardware, drivers, resolution, frame limits and visible desktop composition affect the results. With auto-pause on, the renderer can skip covered displays. Span keeps rendering while any part is visible.
+
+</details>
+
+## Build from source
+
+Use 64-bit Python 3.10 or newer with Tk on Windows. Source runs and builds need `d3dcompiler_47.dll`. The portable EXE loads the compiled shaders directly.
 
 ```powershell
 python -m venv .venv
@@ -79,47 +177,6 @@ python -m venv .venv
 .\build_portable.bat
 ```
 
-This precompiles all HLSL shaders into `shaders.zip` and bundles a standalone `dist\ASCII-Desktop.exe`.  
-To run directly from source without building:
+The build writes `dist\ASCII-Desktop.exe`. To run from source, use `.\run_desktop_wallpaper.bat --windowed --settings`. To check all 40 scene and display-mode combinations, run `.\.venv\Scripts\python.exe tests\package_check.py` after building.
 
-```powershell
-.\run_desktop_wallpaper.bat
-```
-
----
-
-<a id="русская-версия"></a>
-## 🇷🇺 Русская версия
-
-**ASCII Desktop** — ультралёгкие живые 3D ASCII-обои для Windows 10 и 11 на нативном **Win32 + Direct3D 11 / HLSL** (без Electron, Chromium, Pygame и Wallpaper Engine).
-
-### Возможности
-- **10 интерактивных GPU-сцен:** Рой Бездны, Багровый глаз, Феррожидкость, Жидкие волны, Небоград, Генезис, Чёрная дыра «Гаргантюа», Кронос, Разлом и Гипертоннель.
-- **Минимальная нагрузка:** **~10–27 МБ RAM**, **~0.4–2.5% CPU**, **~5–8% GPU** даже на **200 Гц**, и **0%** при поэкранной автопаузе за развёрнутыми окнами/играми.
-- **Гибкая настройка каждой сцены:** 4 стиля символов (**ASCII / Брайль / Блоки / Код**), **Скорость** (`0.25–2.5×`), **Масштаб** (`0.7–1.5×`), **Яркость** (`5–150%`), **Плотность**, 5 палитр + **своя двухцветная палитра**, и плавная автосмена сцен (`15 / 30 / 60 мин`).
-- **1–3 монитора:** режимы *Синхронно*, *Панорама 32:9*, *Разные экраны* и *Только главный*, поддержка Windows 10 и Windows 11 24H2+, любых DPI (`100–200%`), гибридных GPU и эко-режима от батареи ноутбука.
-- **Один портативный `ASCII-Desktop.exe`:** не требует установленного Python или компилятора шейдеров.
-
-### Как запустить
-1. Скачайте **`ASCII-Desktop.exe`** из раздела **[Releases](../../releases)** и запустите двойным кликом.
-2. Нажмите **`Ctrl + Alt + S`** (или кликните по значку в трее), чтобы открыть настройки.
-3. Автозапуск с Windows включается одной галочкой во вкладке **«Экраны и система»**.
-
-### Горячие клавиши
-- `Ctrl + Alt + S` — открыть настройки
-- `Ctrl + Alt + 1…9`, `H` — переключить сцену
-- `Ctrl + Alt + C` — следующая палитра
-- `Ctrl + Alt + M` — режим мониторов
-- `Ctrl + Alt + P` — пауза / продолжить
-- `Ctrl + Alt + Q` — выход
-
-### Сборка из исходников
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt pyinstaller
-.\build_portable.bat
-```
-
-## License
-
-Released under the [MIT License](LICENSE).
+[Renderer](wallpaper_renderer.py) · [Shaders](d3d11_scenes.py) · [Tests](tests) · [MIT license](LICENSE) · [Русский](README.ru.md)
