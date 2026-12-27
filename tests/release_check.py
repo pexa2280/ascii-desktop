@@ -69,7 +69,7 @@ def unsupported():
     for create in [low_level, lambda *args: -2005270524]:
         app = host.WallpaperApp(windowed=True)
         with patch.object(d, "_device_factory", return_value=create), patch.object(app, "_start_tray"), \
-                patch.object(host, "poll_ctrl_alt_key", return_value=False), \
+                patch.object(app.shortcuts, "poll", return_value=()), \
                 patch.object(c.windll.user32, "MessageBoxW") as box:
             try:
                 app.run()
@@ -88,11 +88,8 @@ def shell(work):
         for style, _ in STYLES:
             image = d.style_atlas(style)
             assert image.getbbox() and image.size == (18 * len(d.ASCII_RAMP), 28)
-    with patch.object(win.user32, "GetAsyncKeyState", return_value=0x8000) as key:
-        key.side_effect = lambda vk: 0 if vk == 0xA4 else 0x8000
-        assert not win.poll_ctrl_alt_key(ord("Q"))
-        key.side_effect = lambda vk: 0 if vk == 0xA5 else 0x8000
-        assert win.poll_ctrl_alt_key(ord("Q"))
+    assert host.hotkeys.modifiers(lambda vk: 0x8000 if vk in (17, 18, 0xA5) else 0) == -1
+    assert host.hotkeys.modifiers(lambda vk: 0x8000 if vk in (17, 18, 0xA4) else 0) == 3
     with patch.object(sys, "frozen", True, create=True), \
             patch.object(sys, "executable", str(work / "Новая папка" / "ASCII-Desktop.exe")), \
             patch.object(win, "winreg") as registry:
@@ -109,15 +106,38 @@ def shell(work):
     print("Missing system fonts, AltGr, quoted autorun and 100-200% layout calculations OK")
 
 
+def recovery(work):
+    with patch.object(host, "SETTINGS_PATH", str(work / "library.json")):
+        path = Path(host.SETTINGS_PATH)
+        original = b'{"language": "en", "scene": "ferro",'
+        path.write_bytes(original)
+        app = host.WallpaperApp(windowed=True)
+        app.running = False
+        with patch.object(app, "_start_tray"):
+            app.run()
+        assert path.read_bytes() == original
+        app._post("scene", "waves")
+        app._handle_commands()
+        assert host.read_settings()["scene"] == "waves"
+        assert [p.read_bytes() for p in work.glob("settings-*.bak")] == [original]
+        pairs = [[f"{i:06X}", "112233"] for i in range(20000)]
+        app.cfg["saved_colors"] = {"waves": pairs}
+        app._save()
+        assert path.stat().st_size > 1024*1024
+        assert host.WallpaperApp(windowed=True).cfg["saved_colors"]["waves"] == pairs
+    print("Damaged profile recovery and round-trip of 20,000 saved pairs OK")
+
+
 def displays():
     app = host.WallpaperApp()
     app.density = 1.35
     left = win.MonitorInfo("Left", -540, -40, 540, 960, False, 60)
     center = win.MonitorInfo("Main", 0, 0, 1280, 720, True, 200)
     right = win.MonitorInfo("Right", 1280, 90, 800, 600, False, 75)
+    top = win.MonitorInfo("Top", 1280, -510, 800, 600, False, 120)
     draw = renderer.Renderer()
     try:
-        for monitors in ([center], [left, center], [left, center, right]):
+        for monitors in ([center], [left, center], [left, center, right], [left, center, right, top]):
             app.monitors = monitors
             for mode, _ in host.MONITOR_MODES:
                 app._post("monitor_mode", mode)
@@ -127,7 +147,7 @@ def displays():
                 separate = mode in ("dual_sync", "independent")
                 assert len(draw.screens) == (len(monitors) if separate else 1)
                 if separate and len(monitors) > 1:
-                    assert [s.view.scene_index for s in draw.screens] == [1, 0, 2][:len(monitors)]
+                    assert [s.view.scene_index for s in draw.screens] == [1, 0, 2, 2][:len(monitors)]
                 for i, (key, _) in enumerate(host.SCENE_LIST):
                     app.scene_key = key
                     for screen in draw.screens:
@@ -158,13 +178,14 @@ def displays():
     finally:
         draw.destroy()
     assert not d.NativeWin32Window._windows
-    print("10 scenes, 4 modes, 1-3 simulated monitors, transition, resume and wave decay OK")
+    print("10 scenes, 4 modes, 1-4 simulated monitors, transition, resume and wave decay OK")
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="Обои тест ") as folder:
         work = Path(folder)
         profile(work)
+        recovery(work)
         unsupported()
         shell(work)
         from bake_shaders import bake

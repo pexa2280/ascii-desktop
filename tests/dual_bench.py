@@ -55,10 +55,12 @@ def main():
         host.SETTINGS_PATH = os.path.join(work, "test.json")
         host.stop_previous_instance = lambda: None
         host.restore_desktop_wallpaper = lambda *args: None
-        host.poll_ctrl_alt_key = lambda k: False
+        if original:
+            host.poll_ctrl_alt_key = lambda k: False
         scene = sys.argv[sys.argv.index("--scene") + 1] if "--scene" in sys.argv else "blackhole"
         assert scene in dict(host.SCENE_LIST)
         app = host.WallpaperApp(initial_scene=scene)
+        app.cfg["hotkeys_enabled"] = False
         app._start_tray = lambda *args: None
         app.cfg["presets"] = {"blackhole": 3}
         app.monitor_mode = "dual_sync"

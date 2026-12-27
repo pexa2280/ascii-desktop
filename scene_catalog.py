@@ -17,6 +17,15 @@ CATALOG = (
 SCENE_LIST = [(key, label) for key, _, label, _ in CATALOG]
 HOTKEYS = {key: hotkey for key, _, _, hotkey in CATALOG}
 
+# Normalized cursor and scene time for the preset atlas and custom thumbnails.
+THUMBNAILS = {
+    "skyline": (.50, .48, 2.15), "genesis": (.53, .51, 1.80),
+    "abyssal": (.54, .46, 2.24), "crimson": (.58, .53, 2.03),
+    "ferro": (.55, .47, 2.27), "waves": (.49, .48, 2.92),
+    "kronos": (.59, .621, 2.32), "rift": (.48, .61, 1.12),
+    "blackhole": (354/624, 150/352, .96), "hyperdrive": (354/624, 150/352, .96),
+}
+
 # Each palette has a key light and a contrasting fill light. Both are used by
 # the shader and swatch, without loading the shader sources into the GUI.
 PAIRS = {
@@ -29,8 +38,8 @@ PAIRS = {
         ("B833FF", "F890FF"), ("F4F4F4", "C4C4C4"),
     ),
     "ferro": (
-        ("FF1A2E", "FF8854"), ("E0EBFA", "889BC0"), ("66B3FF", "FF65BC"),
-        ("1FE0FF", "386CFF"), ("FFBD38", "FFF7A0"),
+        ("FF1A2E", "FFFFFF"), ("E0EBFA", "FFFFFF"), ("66B3FF", "FF65BC"),
+        ("1FE0FF", "FFFFFF"), ("FFBD38", "FFFFFF"),
     ),
     "waves": (
         ("24D6FF", "4166DE"), ("66B3FF", "DA74FA"), ("FF1F38", "FF9C44"),
@@ -71,8 +80,8 @@ INTERVALS = (0, 15, 30, 60)
 LIMITS = {"speed": (0.25, 2.5), "zoom": (0.7, 1.5), "brightness": (0.05, 1.5)}
 DEFAULT_LOOK = dict(speed=1.0, zoom=1.0, brightness=1.0, style="ascii",
                     custom=False, colors=None)
-SWATCHES = dict(PAIRS, blackhole=(("FF8A24","FFF5E5"), ("FF1F2E","FFF5E5"),
-                                  ("29C7FF","FFF5E5"), ("EBF0FA","FFF5E5")))
+SWATCHES = dict(PAIRS, blackhole=(("FF8A24","FFFAF0"), ("FF1F2E","FFFAF0"),
+                                  ("29C7FF","FFFAF0"), ("EBF0FA","FFFAF0")))
 
 
 def normalize_look(raw):

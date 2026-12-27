@@ -15,6 +15,7 @@ import math
 import tempfile
 import os
 import queue
+import shutil
 import sys
 import threading
 import time
@@ -28,14 +29,17 @@ from d3d11_core import (
     DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET,
 )
 from d3d11_scenes import SCENE_PRESETS
+import frame_rates
+import hotkeys
+import saved_colors
 from localization import LANGUAGES, detect_language, error_message, translate
-from scene_catalog import DEFAULT_LOOK, HOTKEYS, INTERVALS, SCENE_LIST, normalize_look
-from settings_gui import SettingsGUIController
+from scene_catalog import DEFAULT_LOOK, INTERVALS, SCENE_LIST, normalize_look
+from settings_gui import SettingsGUIController, normalize_ui
 from wallpaper_renderer import Renderer
 from win_desktop import (
     DesktopUnavailable, MonitorInfo, enable_dpi_awareness, enable_high_res_timer, get_cursor_position,
     get_monitors, get_monitors_covered, get_power_status,
-    is_autostart_enabled, poll_ctrl_alt_key, repaint_desktop, set_autostart,
+    is_autostart_enabled, repaint_desktop, set_autostart,
 )
 
 MONITOR_MODES = [
@@ -111,16 +115,23 @@ def clear_pid_file() -> None:
         pass
 
 
-def read_settings() -> Dict[str, Any]:
+def _read_profile() -> Dict[str, Any] | None:
+    """Distinguish first launch from an existing but unreadable profile."""
     try:
-        if os.path.getsize(SETTINGS_PATH) <= 1024 * 1024:
-            with open(SETTINGS_PATH, "r", encoding="utf-8-sig") as f:
-                data = json.load(f)
-            if isinstance(data, dict):
-                return data
+        # A palette library can legitimately grow beyond the former 1 MiB cut-off.
+        with open(SETTINGS_PATH, "r", encoding="utf-8-sig") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            return data
+    except FileNotFoundError:
+        return {}
     except (OSError, ValueError, RecursionError):
         pass
-    return {}
+    return None
+
+
+def read_settings() -> Dict[str, Any]:
+    return _read_profile() or {}
 
 
 def load_settings(is_laptop: bool, num_monitors: int, *, data=None) -> Dict[str, Any]:
@@ -141,6 +152,9 @@ def load_settings(is_laptop: bool, num_monitors: int, *, data=None) -> Dict[str,
     }
     data = read_settings() if data is None else data
     defaults.update((k, data[k]) for k in defaults if k in data)
+    defaults.update(normalize_ui(data))
+    defaults["hotkeys_enabled"] = data.get("hotkeys_enabled") is not False
+    defaults["hotkeys"] = hotkeys.normalize(data.get("hotkeys"))
     if defaults["fps_mode"] == "eco200":
         defaults["fps_mode"] = "auto"
     if defaults["language"] not in LANGUAGES:
@@ -153,7 +167,7 @@ def load_settings(is_laptop: bool, num_monitors: int, *, data=None) -> Dict[str,
             defaults[key] = fallback
     if defaults["monitor_mode"] not in [key for key, _ in MONITOR_MODES]:
         defaults["monitor_mode"] = "dual_sync"
-    if defaults["fps_mode"] not in ("auto", "30", "60", "120"):
+    if defaults["fps_mode"] not in frame_rates.MODES:
         defaults["fps_mode"] = "auto"
     if not isinstance(defaults["presets"], dict):
         defaults["presets"] = {}
@@ -164,6 +178,7 @@ def load_settings(is_laptop: bool, num_monitors: int, *, data=None) -> Dict[str,
     looks = defaults["looks"]
     defaults["looks"] = {k: normalize_look(v) for k, v in looks.items()
                          if k in SCENE_PRESETS} if isinstance(looks, dict) else {}
+    defaults["saved_colors"] = saved_colors.load(data, defaults["looks"])
     if type(defaults["interval"]) is not int or defaults["interval"] not in INTERVALS:
         defaults["interval"] = 0
     if type(defaults["pupil_mode"]) is not int or defaults["pupil_mode"] not in (0, 1, 2):
@@ -213,13 +228,17 @@ class WallpaperApp:
         enable_dpi_awareness()
         self.windowed = windowed
         self.monitors: List[MonitorInfo] = get_monitors()
-        self.native_hz: int = max((m.hz for m in self.monitors), default=60)
         self.has_battery, self.on_battery, self.battery_saver = get_power_status()
 
-        raw = read_settings()
+        raw = _read_profile()
+        self._preserve_profile = raw is None
+        raw = raw or {}
         self.cfg = load_settings(self.has_battery, len(self.monitors), data=raw)
         # Never let a benchmark, duplicate launch or --scene override write the initial profile.
-        self.initial_profile = self.cfg.copy() if raw.get("language") not in LANGUAGES else None
+        migrate = raw.get("language") not in LANGUAGES or (
+            "saved_colors" not in raw and self.cfg["saved_colors"])
+        self.initial_profile = self.cfg.copy() if migrate and not self._preserve_profile else None
+        self.preview_look = None
         if initial_scene in SCENE_PRESETS:
             self.cfg["scene"] = initial_scene
 
@@ -243,6 +262,7 @@ class WallpaperApp:
         self.tray: pystray.Icon | None = None
         icon = os.path.join(getattr(sys, "_MEIPASS", APP_DIR), "app_icon.ico")
         self.gui = SettingsGUIController(self, icon)
+        self.shortcuts = hotkeys.Shortcuts()
         self.layout_dirty = True
         self.refresh = True
 
@@ -265,8 +285,22 @@ class WallpaperApp:
                 return m
         return self.monitors[0]
 
+    def _replace_monitors(self, monitors):
+        self.monitors = monitors
+        self.preview_look = None
+        self.layout_dirty = self.refresh = True
+        self.transition = None
+        self._update_tray(rebuild=True)
+        self.gui.notify_changed()
+
+    def _hint(self, action, tab=False):
+        if action in self.shortcuts.conflicts:
+            return ""
+        shortcut = self.cfg["hotkeys"].get(action) if self.cfg["hotkeys_enabled"] else None
+        return ("\t" + shortcut if tab else f" ({shortcut})") if shortcut else ""
+
     def _tray_title(self):
-        return "ASCII Desktop · " + translate(self.cfg["language"], "Настройки") + " (Ctrl+Alt+S)"
+        return "ASCII Desktop · " + translate(self.cfg["language"], "Настройки") + self._hint("open_gui")
 
     def _build_tray_menu(self) -> pystray.Menu:
         def tr(message):
@@ -274,7 +308,7 @@ class WallpaperApp:
 
         scene_items = [
             pystray.MenuItem(
-                f"{tr(label)}\tCtrl+Alt+{HOTKEYS[key]}",
+                tr(label) + self._hint(key, tab=True),
                 self._action("scene", key),
                 checked=(lambda k: lambda _it: self.scene_key == k)(key),
                 radio=True,
@@ -303,21 +337,23 @@ class WallpaperApp:
             for mode, label in MONITOR_MODES
         ]
 
-        fps_modes = [
-            ("auto", tr("Авто-Эко ({active} FPS / {idle} в покое)").format(
-                active=int(self._auto_fps(True)), idle=int(self._auto_fps(False)))),
-            ("120", "120 FPS (Плавно)"),
-            ("60", "60 FPS (Тихий / Ноутбук)"),
-            ("30", "30 FPS (Макс. экономия батареи)"),
-        ]
+        hz = self.native_hz
+        fps_labels = {
+            "auto": tr("Авто-Эко ({active} FPS / {idle} в покое)").format(
+                active=int(self._auto_fps(True)), idle=int(self._auto_fps(False))),
+            "native": tr("{hz} FPS (частота экрана)").format(hz=hz),
+            "120": tr("120 FPS (Плавно)"),
+            "60": tr("60 FPS (Тихий / Ноутбук)"),
+            "30": tr("30 FPS (Макс. экономия батареи)"),
+        }
         fps_items = [
             pystray.MenuItem(
-                tr(label),
+                fps_labels[mode],
                 self._action("fps_mode", mode),
-                checked=(lambda m: lambda _it: self.fps_mode == m)(mode),
+                checked=lambda _it, m=mode: frame_rates.selected(self.fps_mode, hz) == m,
                 radio=True,
             )
-            for mode, label in fps_modes
+            for mode in frame_rates.options(hz)
         ]
 
         dens_modes = [
@@ -355,18 +391,18 @@ class WallpaperApp:
         top_items = []
         if self.gui is not None:
             top_items.append(
-                pystray.MenuItem(tr("Открыть настройки") + " (Ctrl+Alt+S)",
+                pystray.MenuItem(tr("Открыть настройки") + self._hint("open_gui"),
                                  self._action("open_gui"), default=True)
             )
             top_items.append(pystray.Menu.SEPARATOR)
 
         return pystray.Menu(
             *top_items,
-            pystray.MenuItem(tr("Обои — Главный экран") + " (Ctrl+Alt+1…9, H)", pystray.Menu(*scene_items)),
+            pystray.MenuItem(tr("Обои — Главный экран"), pystray.Menu(*scene_items)),
             *extra_screens,
-            pystray.MenuItem(tr("Мониторы ({count} шт., Ctrl+Alt+M)").format(count=len(self.monitors)),
+            pystray.MenuItem(tr("Мониторы ({count})").format(count=len(self.monitors)) + self._hint("cycle_monitor_mode"),
                              pystray.Menu(*mon_items)),
-            pystray.MenuItem(tr("Следующая палитра") + " (Ctrl+Alt+C)", self._action("next_color")),
+            pystray.MenuItem(tr("Следующая палитра") + self._hint("next_color"), self._action("next_color")),
             pystray.MenuItem(tr("Зрачки (Рой Бездны)"), pystray.Menu(*pupil_items)),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem(tr("Частота / Нагрузка"), pystray.Menu(*fps_items)),
@@ -388,11 +424,11 @@ class WallpaperApp:
             ),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem(
-                tr("Пауза") + " (Ctrl+Alt+P)",
+                tr("Пауза") + self._hint("toggle_pause"),
                 self._action("toggle_pause"),
                 checked=lambda _it: self.manual_paused,
             ),
-            pystray.MenuItem(tr("Выход") + " (Ctrl+Alt+Q)", self._action("quit")),
+            pystray.MenuItem(tr("Выход") + self._hint("quit"), self._action("quit")),
         )
 
     def _start_tray(self) -> None:
@@ -404,6 +440,12 @@ class WallpaperApp:
         )
         threading.Thread(target=self.tray.run, daemon=True).start()
 
+    @property
+    def native_hz(self):
+        if self.monitor_mode == "primary_only":
+            return self._primary_monitor().hz
+        return max(m.hz for m in self.monitors)
+
     def _auto_fps(self, active: bool) -> float:
         if self.has_battery:
             if self.battery_eco_enabled and self.on_battery:
@@ -414,16 +456,14 @@ class WallpaperApp:
     def _compute_target_fps(self, active: bool) -> float:
         if self.fps_mode == "auto":
             return self._auto_fps(active)
+        rate = self.native_hz if self.fps_mode == "native" else min(int(self.fps_mode), self.native_hz)
         if self.has_battery and self.battery_eco_enabled and self.on_battery:
-            return min(30.0, float(self.fps_mode))
-        if self.fps_mode == "120":
-            return 120.0
-        if self.fps_mode == "60":
-            return 60.0
-        return 30.0
+            rate = min(30, rate)
+        return float(rate)
 
     def apply_preset(self, sc, key):
-        sc.look = self.cfg["looks"].get(key, DEFAULT_LOOK)
+        sc.look = (self.preview_look[1] if self.preview_look and self.preview_look[0] == key
+                   else self.cfg["looks"].get(key, DEFAULT_LOOK))
         sc.preset_idx = self.cfg["presets"].get(key, 0)
         if key == "abyssal":
             sc.pupil_mode = self._pupil_mode
@@ -438,6 +478,7 @@ class WallpaperApp:
         if self.next_change is None:
             self.next_change = elapsed + minutes * 60
         elif elapsed >= self.next_change:
+            self.preview_look = None
             keys = [key for key, _ in SCENE_LIST]
             self.transition = (elapsed, self.scene_key, self.scene2_key)
             if len(self.monitors) >= 3:
@@ -459,16 +500,61 @@ class WallpaperApp:
             self.cfg["looks"][key] = dict(look, custom=False)
 
     def _handle_commands(self):
+        previous_hz = self.native_hz
         changed = save = update_menu = rebuild = False
         while not self.cmd_queue.empty():
             cmd, val = self.cmd_queue.get_nowait()
+            if cmd == "segment":
+                cmd, val, self.gui.revision = val
             if cmd == "quit":
                 self.running = False
                 break
             if cmd == "open_gui":
                 self.gui.open_or_focus()
                 continue
+            if cmd == "ui_error":
+                self._status("settings window: " + val)
+                continue
+            if cmd == "ui":
+                # Settings chrome never invalidates a wallpaper or rebuilds the tray.
+                values, self.gui.revision = val
+                self.cfg.update(normalize_ui(values))
+                self.save_due = time.perf_counter() + .15
+                self.gui.notify_changed()
+                continue
+            if cmd == "adjust_density":
+                value, self.gui.revision = val
+                self.density = self.cfg["density"] = min(1.35, max(.65, value))
+                self.refresh = True
+                self.save_due = time.perf_counter() + .15
+                self.gui.notify_changed()
+                continue
+            if cmd == "settings_closed":
+                if self.preview_look:
+                    self.preview_look = None
+                    self.refresh = True
+                    self.gui.notify_changed()
+                continue
             changed = True
+            if cmd == "preview_look":
+                # The renderer and sidebar see picker drags, but a save for
+                # another setting must never commit a half-edited palette.
+                key, raw, self.gui.revision = val
+                self.preview_look = (key, normalize_look(raw)) if raw is not None else None
+                continue
+            if cmd == "saved_color":
+                key, pair, original, self.gui.revision = val
+                if key in SCENE_PRESETS:
+                    self.preview_look = None
+                    saved_colors.change(self.cfg, key, pair, original)
+                    save = True
+                continue
+            if cmd == "shortcuts":
+                enabled, bindings, self.gui.revision = val
+                self.cfg["hotkeys_enabled"] = enabled
+                self.cfg["hotkeys"] = hotkeys.normalize(bindings)
+                save = update_menu = rebuild = True
+                continue
             if cmd == "look":
                 key, raw, self.gui.revision = val
                 if key in SCENE_PRESETS:
@@ -490,6 +576,9 @@ class WallpaperApp:
                 cmd, val = "monitor_mode", modes[(modes.index(self.monitor_mode) + 1) % len(modes)]
             if cmd in ("scene", "scene2", "scene3", "interval", "monitor_mode"):
                 self.transition = self.next_change = None
+            if cmd in ("scene", "scene2", "scene3", "monitor_mode", "next_color",
+                       "reset_look", "preset", "set_color", "set_color2", "set_color3"):
+                self.preview_look = None
             if cmd == "language" and val in LANGUAGES and val != self.cfg["language"]:
                 self.cfg["language"] = val
                 rebuild = True
@@ -516,11 +605,14 @@ class WallpaperApp:
                     if len(self.monitors) >= 3:
                         keys.add(self.scene3_key)
                 for key in keys:
-                    self._use_preset(key, self.cfg["presets"].get(key, 0) + 1)
+                    saved_colors.next_pair(self.cfg, key)
+            elif cmd == "preset":
+                key, index, self.gui.revision = val
+                self._use_preset(key, index)
             elif cmd in ("set_color", "set_color2", "set_color3"):
                 key = self.cfg[cmd.replace("set_color", "scene")]
                 self._use_preset(key, int(val))
-            elif cmd == "fps_mode" and val in ("auto", "30", "60", "120"):
+            elif cmd == "fps_mode" and val in frame_rates.MODES:
                 self.fps_mode = self.cfg[cmd] = val
             elif cmd == "density":
                 self.density = self.cfg[cmd] = min(1.35, max(0.65, float(val)))
@@ -539,12 +631,28 @@ class WallpaperApp:
                 self._save()
             self.refresh = True
             if update_menu:
-                self._update_tray(rebuild=rebuild)
+                self._update_tray(rebuild=rebuild or previous_hz != self.native_hz)
             self.gui.notify_changed()
+
+    def _write_profile(self):
+        if self._preserve_profile:
+            # Only an explicit change can get here after a failed load. Keep
+            # the original bytes for recovery before replacing the file.
+            try:
+                with open(SETTINGS_PATH, "rb") as src, tempfile.NamedTemporaryFile(
+                        dir=os.path.dirname(SETTINGS_PATH), prefix="settings-", suffix=".bak",
+                        delete=False) as backup:
+                    shutil.copyfileobj(src, backup)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                return False
+            self._preserve_profile = False
+        return save_settings(self.cfg)
 
     def _save(self):
         self.save_due = 0
-        if save_settings(self.cfg):
+        if self._write_profile():
             self.save_attempts = 0
         elif self.save_attempts < 3:
             # Scanners and editors can hold the previous file open without
@@ -583,10 +691,6 @@ class WallpaperApp:
         elapsed = next_gui = 0.0
         next_poll = next_power = next_cover = retry = 0
         prev_cursor = (0, 0)
-        held = set()
-        keys = {ord(shortcut): ("scene", key) for key, shortcut in HOTKEYS.items()}
-        keys.update({ord(k): (cmd, None) for k, cmd in zip("CMSPQ", (
-            "next_color", "cycle_monitor_mode", "open_gui", "toggle_pause", "quit"))})
         covered = []
         pending_monitors = None
         started = False
@@ -599,9 +703,10 @@ class WallpaperApp:
             self._start_tray()
             while self.running:
                 now = time.perf_counter()
-                if now >= next_poll:
+                poll_keys = now >= next_poll
+                if poll_keys:
                     next_poll = now + 0.045
-                    NativeWin32Window.pump_messages()
+                    NativeWin32Window.pump_messages(self.shortcuts.message)
                     if renderer and (now - last_tick > 2 or any(s.win.resumed for s in renderer.screens)):
                         for screen in renderer.screens:
                             screen.win.resumed = False
@@ -612,11 +717,8 @@ class WallpaperApp:
                         last_tick = now
                     if instance and ctypes.windll.kernel32.WaitForSingleObject(instance, 0) == 0:
                         self._post("open_gui")
-                    down = {vk for vk in keys if poll_ctrl_alt_key(vk)}
-                    for vk in down - held:
-                        self._post(*keys[vk])
-                    held = down
-                if self.gui.pipe is not None and now >= next_gui:
+                gui_polled = self.gui.pipe is not None and (poll_keys or now >= next_gui)
+                if gui_polled:
                     self.gui.poll()
                     next_gui = now + 0.012
                 if self.save_due and now >= self.save_due:
@@ -625,6 +727,18 @@ class WallpaperApp:
                     self._handle_commands()
                     if not self.running:
                         break
+                if poll_keys or gui_polled:
+                    old_conflicts = self.shortcuts.conflicts
+                    commands = self.shortcuts.poll(self.cfg, self.gui.capturing)
+                    if self.shortcuts.conflicts != old_conflicts:
+                        self.gui.notify_changed()
+                        self._update_tray(rebuild=True)
+                    for command in commands:
+                        self._post(*command)
+                    if commands:
+                        self._handle_commands()
+                        if not self.running:
+                            break
                 if now >= next_power:
                     next_power = now + 2.0
                     power = get_power_status()
@@ -639,12 +753,8 @@ class WallpaperApp:
                             pending_monitors = monitors
                             next_power = now + 0.35
                         else:
-                            self.monitors, pending_monitors = monitors, None
-                            self.native_hz = max(m.hz for m in monitors)
-                            self.layout_dirty = self.refresh = True
-                            self.transition = None
-                            self._update_tray(rebuild=True)
-                            self.gui.notify_changed()
+                            self._replace_monitors(monitors)
+                            pending_monitors = None
                     else:
                         pending_monitors = None
 
@@ -712,8 +822,9 @@ class WallpaperApp:
                             renderer.invalid = True
                     retry = time.perf_counter() + (0.4 if failures < 10 else 2.0)
         finally:
+            self.shortcuts.close()
             if self.save_due:
-                save_settings(self.cfg)
+                self._save()
             self.gui.close()
             if self.tray:
                 try:

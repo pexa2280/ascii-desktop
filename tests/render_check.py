@@ -23,21 +23,23 @@ from d3d11_scenes import SCENE_LIST, D3D11SceneManager
 class Readback:
     """Map a staging copy, excluding any row padding from the comparison."""
 
-    def __init__(self, dev, swap, w, h):
+    def __init__(self, dev, swap, w, h, fmt=28):
         self.dev = dev
         self.swap = swap
         self.width, self.height = w, h
         self.tex = c.c_void_p()
-        desc = d.D3D11_TEXTURE2D_DESC(w, h, 1, 1, 28, d.DXGI_SAMPLE_DESC(1, 0), 3, 0, 0x20000, 0)
+        desc = d.D3D11_TEXTURE2D_DESC(w, h, 1, 1, fmt, d.DXGI_SAMPLE_DESC(1, 0), 3, 0, 0x20000, 0)
         assert not dev._create_tex2d(dev.dev, c.byref(desc), None, c.byref(self.tex))
 
-    def capture(self):
+    def capture(self, texture=None):
         dev = self.dev
         bb = c.c_void_p()
         ptr = c.c_void_p
-        get_buffer = _vfn(self.swap, 9, c.c_long, c.c_uint, ptr, ptr)
-        assert not get_buffer(self.swap, 0, c.byref(d.IID_ID3D11Texture2D), c.byref(bb))
-        _vfn(dev.ctx, 47, None, ptr, ptr)(dev.ctx, self.tex, bb)
+        if texture is None:
+            get_buffer = _vfn(self.swap, 9, c.c_long, c.c_uint, ptr, ptr)
+            assert not get_buffer(self.swap, 0, c.byref(d.IID_ID3D11Texture2D), c.byref(bb))
+            texture = bb
+        _vfn(dev.ctx, 47, None, ptr, ptr)(dev.ctx, self.tex, texture)
         _release(bb)
         mapped = d.D3D11_MAPPED_SUBRESOURCE()
         assert not dev._map(dev.ctx, self.tex, 0, 1, 0, c.byref(mapped))
@@ -119,16 +121,14 @@ def build_iris_array(size: int = 512) -> np.ndarray:
     return np.clip(rgb * 255.0, 0, 255).astype(np.uint8)
 
 
-# Normalized cursor and time for the gallery and the settings sheet.
-ORBIT_VIEWS = {"skyline": (0.50, 0.48, 2.15), "genesis": (0.53, 0.51, 1.80)}
-REMASTER = {"abyssal": (0.54, 0.46, 2.24), "crimson": (0.58, 0.53, 2.03),
-            "ferro": (0.55, 0.47, 2.27), "waves": (0.49, 0.48, 2.92)}
-THUMBNAILS = {**REMASTER, **ORBIT_VIEWS, "kronos": (0.59, 0.621, 2.32), "rift": (0.48, 0.61, 1.12)}
+ORBIT_VIEWS = ("skyline", "genesis")
+REMASTER = ("abyssal", "crimson", "ferro", "waves")
 
 
 def previews():
     """Render the static GUI contact sheet with the actual shaders and palettes."""
     from PIL import Image
+    from scene_catalog import THUMBNAILS
     if "--all" in sys.argv:
         Image.fromarray(build_iris_array()).save(ROOT / "assets" / "iris.png", optimize=True)
     w, h = 624, 352
@@ -142,13 +142,17 @@ def previews():
     sheet = Image.new("RGB", (312 * 5, 176 * len(SCENE_LIST)))
     try:
         for i, (key, _) in enumerate(SCENE_LIST):
-            x, y, t = THUMBNAILS.get(key, (354/w, 150/h, 0.96))
+            x, y, t = THUMBNAILS[key]
             for j in range(len(mgr.get(key).presets)):
                 random.seed(3)
                 sc = mgr.get(key, slot=(2*j + 2 if key == "crimson" else j + 1))
                 sc.preset_idx = j
-                for k in range(10):
-                    sc.draw(0.04, t + (k-9)*0.04, w, h, round(x*w), round(y*h), 0.65)
+                if key == "ferro":
+                    # Match the single warm-up step used by LivePreview.card.
+                    sc.draw(.25, t, w, h, round(x*w), round(y*h), .65)
+                else:
+                    for k in range(10):
+                        sc.draw(0.04, t + (k-9)*0.04, w, h, round(x*w), round(y*h), 0.65)
                 rgb = Image.fromarray(reader.capture()).convert("RGB")
                 tile = rgb.resize((312, 176), Image.Resampling.LANCZOS)
                 sheet.paste(tile, (312 * j, 176 * i))

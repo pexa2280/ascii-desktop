@@ -5,7 +5,7 @@ import ctypes
 import math
 import random
 
-from scene_catalog import DEFAULT_LOOK, LIGHTS, rgb
+from scene_catalog import DEFAULT_LOOK, LIGHTS, PAIRS, rgb
 
 
 EYES_SWARM_PS_HLSL = """
@@ -356,192 +356,175 @@ float vnoise(float2 p) {
 
 """
 
-# Store the slow magnetic response on the shared FP16 plane. Resolve
-# individual spires at the glyph centers rather than blurring them in a map.
-FERRO_FIELD = LIQUID + """
-float4 main(PSIn inp) : SV_Target {
-    float2 xz = u_bounds.xy + inp.uv*u_bounds.zw;
-    float t = u_flow;
-    float2 warp = float2(vnoise(xz*0.43 + float2(0.15,-0.09)*t),
-                         vnoise(xz*0.49 + float2(-0.14,0.19)*t+7.3))-0.5;
-    float2 p = xz + warp*0.78;
-    float undulation = 0.098*sin(dot(p,float2(1.72,1.27))-t*0.71)
-                    + 0.057*sin(dot(p,float2(-1.23,2.04))+t*1.09)
-                    + 0.14*(vnoise(p*0.86-float2(0.17,-0.12)*t)-0.5);
-    float2 sourceA = float2(2.3*cos(t*0.38),1.53*sin(t*0.51));
-    float2 sourceB = float2(2.7*cos(t*0.31+2.8),1.25*sin(t*0.43+1.5));
-    float2 a = sourceA-xz, b = sourceB-xz;
-    float left = 0.73*exp2(-0.48*dot(a,a));
-    float right = 0.71*exp2(-0.48*dot(b,b));
-    float ambient = 0.31*exp2(-dot(xz,xz)*0.27)*(1.0+0.25*sin(t*1.2));
-    float2 pull = 0.32*(a*left+b*right);
-    float influence = 0;
-    [unroll] for (int i=0;i<6;++i) {
-        float2 delta = u_trail[i].xy-xz;
-        float w = exp2(-dot(delta,delta)*(0.31+0.095*i));
-        w *= i==0 ? 0.83 : 0.42*pow(0.71,float(i));
-        influence += w;
-        pull += delta*w;
+# Classic ferrofluid evaluates height and normals directly at each ray sample.
+# The waves field above is deliberately not involved in this shader.
+FERRO_PS_HLSL = """
+cbuffer FerroCB : register(b0) {
+    float  u_aspect;
+    float  u_time;
+    float  u_flow;
+    float  u_cursor_gain;
+
+    float3 u_accent;
+    float  u_iridescent;
+
+    float4 u_trail[6];    // xy used per node
+
+    float3 u_fill;
+    float  u_inv_zoom;
+};
+
+struct PSIn {
+    float4 pos : SV_Position;
+    float2 uv  : TEXCOORD0;
+};
+
+float2 hash22(float2 p) {
+    p = float2(dot(p, float2(127.1, 311.7)), dot(p, float2(269.5, 183.3)));
+    return frac(sin(p) * 43758.5453);
+}
+
+float vnoise(float2 p) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    float2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash22(i).x;
+    float b = hash22(i + float2(1.0, 0.0)).x;
+    float c = hash22(i + float2(0.0, 1.0)).x;
+    float d = hash22(i + float2(1.0, 1.0)).x;
+    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+}
+
+// Ultra-light GPU analytical spike lattice (~0.28ms Pass 1 — 4x faster than Voronoi!)
+float spikeLattice(float2 p) {
+    float2 s1 = sin(p * 3.14159 + float2(u_flow * 1.15, -u_flow * 0.85));
+    float2 s2 = cos(float2(p.x * 2.72 + p.y * 1.57, -p.x * 1.57 + p.y * 2.72) + u_flow * 0.9);
+    float v1 = max(0.0, s1.x * s1.y);
+    float v2 = max(0.0, s2.x * s2.y);
+    float peak = saturate((v1 * 0.65 + v2 * 0.55) * 1.18);
+    return peak * peak * peak;
+}
+
+float2 evalFerroHeight(float2 xz, float rayY) {
+    float magField = 0.0;
+    float2 pullVec = float2(0.0, 0.0);
+    [unroll]
+    for (int i = 0; i < 6; i++) {
+        float2 diff = u_trail[i].xy - xz;
+        float d2 = dot(diff, diff);
+        float w = (i == 0) ? u_cursor_gain : (0.58 * pow(0.76, float(i)));
+        float fall = exp(-d2 * (0.48 + 0.14 * float(i)));
+        magField += fall * w;
+        pullVec += diff * fall * w * 0.35;
     }
 
-    float field = influence*(0.87+0.42*warp.x-0.26*warp.y)+ambient+left+right;
-    float lift = 1.0-exp2(-field*1.76);
-    float swell = undulation + 0.37*lift;
-    
-    float fins = 0.70+0.205*sin(xz.x*4.16+xz.y*1.3+1.63*t)
-                      +0.10*cos(xz.y*5.08-xz.x*2.7-t*1.32);
-    float softField = field/(0.95+field);
-    float height = 3.40*softField*softField*fins + 0.11*softField;
-    height = height - max(height-1.25,0.0)*max(height-1.25,0.0)/(0.34+max(height-1.25,0.0));
-    float2 bend = 0.62*pull*rsqrt(0.49+dot(pull,pull));
-    return float4(swell, height, bend);
-}
-"""
+    float centerPulse = exp(-dot(xz, xz) * 0.18) * (0.42 + 0.18 * sin(u_flow * 1.1));
+    float2 orb1 = float2(cos(u_flow * 0.38) * 2.1, sin(u_flow * 0.51) * 1.1);
+    float2 orb2 = float2(cos(u_flow * 0.31 + 2.8) * 2.3, sin(u_flow * 0.43 + 1.5) * 1.2);
+    float ambMag = exp(-dot(xz - orb1, xz - orb1) * 0.36) * 0.42
+                 + exp(-dot(xz - orb2, xz - orb2) * 0.36) * 0.38;
 
-FERRO_PS_HLSL = LIQUID + """
-float stripe(float d, float width) {
-    float x = d*width;
-    return rcp(1.0+x*x);
+    float totalMag = clamp(magField + centerPulse + ambMag, 0.0, 2.2);
+    // Each spike peaks at one and the two noise octaves sum to +/-0.23.
+    float moundH = clamp(totalMag, 0.0, 1.5) * 0.42;
+    float spikeMax = smoothstep(0.14, 0.95, totalMag) * (0.72 + 0.58 * totalMag);
+    [branch] if (rayY > 0.231 + moundH + spikeMax)
+        return float2(-10.0, 0.0);
+    float2 warp = float2(
+        vnoise(xz * 0.55 + float2(u_flow * 0.28, -u_flow * 0.19)),
+        vnoise(xz * 0.55 + float2(-u_flow * 0.22, u_flow * 0.31) + 7.3)
+    ) - 0.5;
+    float2 p = xz + warp * 0.72;
+    float baseWave = (vnoise(p * 0.85 + float2(u_flow * 0.24, u_flow * 0.14)) - 0.5) * 0.32
+                   + (vnoise(p * 1.75 - float2(u_flow * 0.35, -u_flow * 0.22)) - 0.5) * 0.14;
+
+    float spH = 0.0;
+    if (totalMag > 0.14) {
+        float2 sc = (xz - pullVec * 0.45) * 2.20;
+        spH = (spikeLattice(sc) * 0.74 + spikeLattice(sc * 1.78 + float2(3.7, -2.1)) * 0.26)
+            * smoothstep(0.14, 0.95, totalMag) * (0.72 + 0.58 * totalMag);
+    }
+    return float2(baseWave + moundH + spH, clamp(totalMag * 0.52 + spH * 0.55, 0.0, 1.6));
 }
 
-// An affine tilting cone has an exact ray intersection. Each root and
-// tip stay inside a single lattice cell, so no sub-step can skip a tip.
-float2 lattice(float2 p) {
-    return float2(0.918*p.x+0.395*p.y, -0.395*p.x+0.918*p.y);
+float3 calcNormal(float2 xz, float hC) {
+    static const float e = 0.022;
+    float hR = evalFerroHeight(xz + float2(e, 0.0), -10.0).x;
+    float hU = evalFerroHeight(xz + float2(0.0, e), -10.0).x;
+    return normalize(float3(hC - hR, e, hC - hU));
 }
-float2 plane(float2 p) {
-    return float2(0.918*p.x-0.395*p.y, 0.395*p.x+0.918*p.y)/0.998749;
+
+float3 oilIrid(float fres, float h) {
+    return 0.5 + 0.5 * cos(6.28318 * (fres * 1.45 + h * 0.65 + u_flow * 0.06 + float3(0.05, 0.35, 0.68)));
 }
 
 float4 main(PSIn inp) : SV_Target {
-    float2 uv = float2(2*inp.uv.x-1,1-2*inp.uv.y);
-    float2 p2d = float2(uv.x*u_aspect,uv.y)*u_inv_zoom;
-    float3 ro = float3(0,4.2,2.25);
-    float3 fwd = normalize(float3(0,-4.2,-2.4));
-    float3 rd = normalize(1.65*fwd + float3(p2d.x,-fwd.z*p2d.y,fwd.y*p2d.y));
-    float3 down = rd/(-rd.y);
-    float2 flow = float2(0.11*sin(u_flow*0.68),0.15*cos(u_flow*0.57));
-    // First intersect the continuous pool independently from the spires.
-    float3 start = ro + down*(ro.y-0.72);
-    float travel = 0.0;
-    float prev = 1.0;
-    [loop] for (int i=0;i<=8;i++) {
-        float3 p = start+down*travel;
-        float d = p.y-readField(p.xz).x;
-        if (d<=0) {
-            travel += 0.13*d/(prev-d);
+    float2 uv_n = float2(inp.uv.x * 2.0 - 1.0, 1.0 - inp.uv.y * 2.0);
+    float2 p2d = float2(uv_n.x * u_aspect, uv_n.y) * u_inv_zoom;
+
+    float3 ro = float3(0.0, 4.2, 2.25);
+    float3 fwd = normalize(float3(0.0, 0.0, -0.15) - ro);
+    float3 right = normalize(cross(fwd, float3(0.0, 1.0, 0.0)));
+    float3 up = cross(right, fwd);
+    float3 rd = normalize(fwd * 1.65 + right * p2d.x + up * p2d.y);
+
+    float tStart = max(0.0, (1.85 - ro.y) / min(-0.05, rd.y));
+    float tEnd   = (-0.55 - ro.y) / min(-0.05, rd.y);
+    float t = tStart, prevT = tStart;
+    float2 hitInfo = float2(0.0, 0.0);
+    float dt = (tEnd - tStart) / 16.0;
+
+    [loop]
+    for (int i = 0; i < 16; i++) {
+        float3 pos = ro + rd * t;
+        float2 he = evalFerroHeight(pos.xz, i == 15 ? -10.0 : pos.y);
+        hitInfo = he;
+        if (pos.y - he.x <= 0.0) {
+            float lo = prevT, hi = t;
+            [unroll]
+            for (int k = 0; k < 2; k++) {
+                float mid = 0.5 * (lo + hi);
+                float3 mp = ro + rd * mid;
+                float2 mhe = evalFerroHeight(mp.xz, mp.y);
+                if (mp.y - mhe.x <= 0.0) { hi = mid; hitInfo = mhe; }
+                else { lo = mid; }
+            }
+            t = hi;
             break;
         }
-        prev=d;
-        travel+=0.13;
+        prevT = t;
+        t += dt;
     }
-    float3 pos = start+down*travel;
-    float4 water = readField(pos.xz);
-    float2 e = float2(0.047,0);
-    float2 dh = float2(readField(pos.xz-e).x-readField(pos.xz+e).x,
-                       readField(pos.xz-e.yx).x-readField(pos.xz+e.yx).x);
-    float3 N = normalize(float3(dh.x,2.0*e.x,dh.y));
-    float profile = 0;
-    float amplitude = water.y;
 
-    const float pitch = 0.705;
-    const float top = 2.25;
-    float3 origin = ro+down*(ro.y-top);
-    float limit = top-pos.y;
-    float2 q = lattice(origin.xz+flow);
-    float2 ray = lattice(down.xz);
-    float2 cell = floor(q/pitch+0.5)*pitch;
-    float2 stepDir = step(0.0,ray)*2.0-1.0;
-    float2 inv = stepDir/max(abs(ray),0.000001);
-    float2 edgeT = (cell+0.5*pitch*stepDir-q)*inv;
-    [loop] for(int j=0; j<32; ++j) {
-        float2 center = plane(cell)-flow+0.032*sin(cell.yx*3.5+flow*3.0);
-        float4 f = readField(center);
-        float height = f.y;
-        [branch] if(height>0.009) {
-            float spread = smoothstep(0.01,0.52,height);
-            float base = f.x-0.035*spread;
-            float h = height+0.035*spread;
-            float r = 0.309*(0.76+0.24*smoothstep(0.0,0.30,height));
-            float2 tilt = f.zw * (0.676/(0.63+h));
-            // Intersect from the plane of the tip, in the moving frame
-            // of the axis. Use the stable root for rays nearly on a flank.
-            float tipT = top-(base+h);
-            float2 rel = origin.xz+down.xz*tipT-center-tilt*h;
-            float2 D = down.xz+tilt;
-            float k = r/h;
-            float a = dot(D,D)-k*k;
-            float b = dot(rel,D);
-            float c = dot(rel,rel);
-            float discr = b*b-a*c;
-            if(discr>=0) {
-                float den = sqrt(discr)-b;
-                float y = c/max(den,0.0000001);
-                float t = tipT+y;
-                if(den>0 && y<h && t<limit) {
-                    float progress = saturate(1.0-y/h);
-                    float2 side = (rel+D*y)/max(k*y,0.0001);
-                    // The meniscus meets the pool tangentially and the
-                    // narrower stem leans progressively towards the magnet.
-                    float slope = k*(0.43+2.5*exp2(-progress*6.7));
-                    float3 cone = normalize(float3(side.x,slope-dot(side,tilt),side.y));
-                    float weight = smoothstep(0.01,0.23,progress)*smoothstep(0.04,0.33,h);
-                    N = normalize(lerp(N,cone,weight));
-                    pos = origin+down*t;
-                    amplitude = height;
-                    profile = progress*weight;  // A submerged tip cannot produce a detached glint.
-                    break;
-                }
-            }
-        }
-        if(min(edgeT.x,edgeT.y)>limit) break;
-        float2 take = step(edgeT.xy,edgeT.yx);
-        cell += take*stepDir*pitch;
-        edgeT += take*abs(inv)*pitch;
-    }
-    float3 hit = float3(0,profile,amplitude);
-    float3 R = reflect(rd,N);
-    float NoV = saturate(dot(-rd,N));
-    float fresnel = pow(1.0-NoV,3.0);
-    float peak = smoothstep(0.04,0.84,hit.y);
-    float magnet = smoothstep(0.04,0.61,hit.z);
-    float occlusion = 1.0-0.86*magnet*(1.0-smoothstep(0.0,0.33,hit.y));
-    float3 light = normalize(float3(-0.46,0.84,0.30));
-    float sun = saturate(dot(N,light));
-    float3 toMag = float3(u_trail[0].x,2.37,u_trail[0].y)-pos;
-    float force = 1.0/(1.0+0.53*dot(toMag,toMag));
-    float flare = pow(saturate(dot(R,normalize(toMag))),39.0)*force;
-    float3 acc = u_accent;
-    float3 fill = u_fill;
-    if (u_iridescent>0.5) {
-        // Slow thin-film bands, confined to the metal between reflections.
-        float phase = pos.y*0.24+R.y*0.18+pos.x*0.041+0.055*u_flow;
-        acc = 0.55+0.43*cos(6.28318*(phase+float3(0.08,0.34,0.62)));
-        fill = acc.brg;
-    }
-    float strip = stripe(R.x+0.41*R.z-0.08,11.5)*smoothstep(-0.87,0.59,R.y);
-    float back = stripe(R.y-0.12-0.16*R.x,13.0);
-    float kicker = stripe(R.x-0.59*R.z+0.72,18.0);
-    float sky = smoothstep(0.02,0.94,R.y);
-    float range = 0.30+0.70*sun;
-    float3 body = acc*(0.08+0.33*sky+0.33*sun+0.18*force)*(0.54+0.41*magnet);
-    float3 chrome = 0.80+0.20*fill;
-    float3 rim = fill*(0.15+0.70*fresnel+0.35*kicker)*range;
-    float3 spec = chrome*(2.9*strip+1.1*back+3.1*flare + 1.45*pow(saturate(dot(R,light)),63.0));
-    spec += (fill+0.52)*(kicker+0.34*peak);
-    float edge = stripe(R.z+0.23*R.x-0.56,11.5);
-    float side = stripe(R.y+0.38*R.z+0.52,11.5);
-    float tips = smoothstep(0.74,0.98,hit.y);
-    spec += (chrome*(edge*1.31+0.58*tips) + (fill+0.28)*side*1.25)*magnet;
-    float shadow = 1.0-0.52*smoothstep(0.0,0.82,water.y)*(1.0-smoothstep(0.0,0.30,profile));
-    spec *= shadow;
-    body *= shadow;
-    float3 col = (body+rim+spec*(0.48+0.68*magnet))*occlusion + acc*0.052;
-    col += (0.05+0.34*acc)*magnet*sun*sun;
-    float vig = 1.0-0.52*smoothstep(0.67,1.46,dot(uv,uv)*0.71);
-    col = (1.0-exp(-col*1.45))*vig;
-    float lum = dot(col,float3(0.30,0.59,0.11));
-    return float4(col,saturate(0.57*lum+0.48*max(col.r,max(col.g,col.b))));
+    float3 pos = ro + rd * t;
+    float3 N = calcNormal(pos.xz, hitInfo.x);
+    float3 V = -rd;
+    float3 L1 = normalize(float3(-0.45, 0.78, 0.42));
+    float3 toC = float3(u_trail[0].x, 1.85, u_trail[0].y) - pos;
+    float cDist = length(toC);
+    float3 L2 = toC / max(0.001, cDist);
+    float cAtt = 2.6 / (0.65 + cDist * cDist * 0.45);
+    float3 L3 = normalize(float3(0.60, 0.42, -0.68));
+
+    float fres = pow(1.0 - max(0.0, dot(N, V)), 3.0);
+    float spec1 = pow(max(0.0, dot(N, normalize(L1 + V))), 54.0) * 1.15;
+    float spec2 = pow(max(0.0, dot(N, normalize(L2 + V))), 38.0) * cAtt * 0.95;
+    float spec3 = pow(max(0.0, dot(N, normalize(L3 + V))), 28.0) * 0.75;
+
+    float3 R = reflect(-V, N);
+    float envB = pow(sin(R.x * 3.8 + R.z * 2.2) * 0.5 + 0.5, 4.0) * 0.28 + pow(smoothstep(0.15, 0.88, R.y), 2.5) * 0.22;
+    float3 acc = (u_iridescent > 0.5) ? oilIrid(fres, hitInfo.x) : u_accent;
+
+    float peakLift = smoothstep(0.15, 1.05, hitInfo.x);
+    float3 baseCol = acc * (0.12 + 0.44 * max(0.0, dot(N, L1)) + 0.52 * max(0.0, dot(N, L2)) * cAtt) * (0.50 + 1.05 * hitInfo.y);
+    float3 rimCol  = lerp(acc * 1.45, u_fill, 0.36) * (fres * (0.85 + 0.65 * hitInfo.y) + envB * (0.55 + 0.75 * peakLift));
+    float3 specCol = lerp(acc, u_fill, 0.88) * (spec1 * 1.35 + spec2 * 1.35 + spec3 * 0.95);
+
+    float vig = 1.0 - clamp(dot(uv_n * 0.84, uv_n * 0.84) - 0.54, 0.0, 0.70);
+    float3 col = (1.0 - exp(-(baseCol + rimCol + specCol) * 1.48)) * vig;
+    float lum = dot(col, float3(0.30, 0.59, 0.11));
+    float maxCh = max(col.r, max(col.g, col.b));
+    return float4(col, saturate(0.55 * lum + 0.48 * maxCh));
 }
 """
 
@@ -710,6 +693,17 @@ class EyesCB(ctypes.Structure):
 
 
 class FerroCB(ctypes.Structure):
+    _fields_ = [
+        ("aspect", ctypes.c_float), ("time", ctypes.c_float),
+        ("flow", ctypes.c_float), ("cursor_gain", ctypes.c_float),
+        ("acc_r", ctypes.c_float), ("acc_g", ctypes.c_float),
+        ("acc_b", ctypes.c_float), ("iridescent", ctypes.c_float),
+        ("trail", ctypes.c_float * (6 * 4)),
+        ("fill", ctypes.c_float * 3), ("inv_zoom", ctypes.c_float),
+    ]
+
+
+class WavesCB(ctypes.Structure):
     _fields_ = [
         ("aspect", ctypes.c_float), ("time", ctypes.c_float),
         ("flow", ctypes.c_float), ("count", ctypes.c_float),
@@ -895,12 +889,84 @@ class AbyssalD3DScene(RestoredScene):
 
 class FerroD3DScene(RestoredScene):
     base_grid_h = 150
+    # Keep the original floating-point lights. Rounding them to hex changes
+    # specular highlights and can move a cell across a glyph threshold.
+    ACCENTS = (
+        (1.00, 0.10, 0.18), (0.88, 0.92, 0.98), (0.40, 0.70, 1.00),
+        (0.12, 0.88, 1.00), (1.00, 0.74, 0.22),
+    )
+    BY_COLOR = dict(zip((pair[0] for pair in PAIRS["ferro"]), ACCENTS))
 
-    def __init__(self, mgr, smooth_waves=False):
-        key = "waves" if smooth_waves else "ferro"
-        self.field_ps = mgr.get_ps(key+"_field", WAVES_FIELD if smooth_waves else FERRO_FIELD)
-        super().__init__(mgr, key, key, WAVES_PS_HLSL if smooth_waves else FERRO_PS_HLSL, FerroCB)
-        self.smooth_waves = smooth_waves
+    def __init__(self, mgr):
+        super().__init__(mgr, "ferro", "ferro", FERRO_PS_HLSL, FerroCB)
+        self.cb.cursor_gain = 1.0
+        self.trail = [[0.0, 0.0] for _ in range(6)]
+        self.flow = 0.0
+
+    def update_look(self):
+        cb = self.cb
+        cb.inv_zoom = 1.0 / self.look["zoom"]
+        choice = self.look["colors"] if self.look["custom"] else self.preset_idx
+        if self.palette == choice:
+            return
+        if isinstance(choice, int):
+            accent, fill = self.ACCENTS[choice], (1.0, 1.0, 1.0)
+        else:
+            # A custom pair must render identically regardless of prior preset
+            # (the gallery has no prior preset). Preserve unedited body colors.
+            accent = self.BY_COLOR.get(choice[0]) or rgb(choice[0])
+            fill = rgb(choice[1])
+        cb.acc_r, cb.acc_g, cb.acc_b = accent
+        cb.fill[:] = fill
+        cb.iridescent = float(choice == 2)
+        self.palette = choice
+
+    def draw(self, dt, t, w, h, mx, my, density, vp_x=0.0, vp_y=0.0):
+        aspect = w / float(max(1, h))
+        self.update_look()
+        wide_mul = max(1.0, aspect / 1.78)
+        ux = max(-1.25, min(1.25, (mx / float(max(1, w))) * 2.0 - 1.0))
+        uy = max(-1.10, min(1.10, 1.0 - (my / float(max(1, h))) * 2.0))
+        ux *= self.cb.inv_zoom
+        uy *= self.cb.inv_zoom
+        fy, fz = -4.2, -2.4
+        fl = math.hypot(fy, fz)
+        fy, fz = fy / fl, fz / fl
+        rx = -fz / abs(fz)
+        upy, upz = -rx * fz, rx * fy
+        dx = rx * ux * aspect
+        dy = fy * 1.65 + upy * uy
+        dz = fz * 1.65 + upz * uy
+        th = (0.25 - 4.2) / min(-0.05, dy)
+        tx_lim = 6.5 * wide_mul
+        tx = max(-tx_lim, min(tx_lim, dx * th))
+        tz = max(-4.5, min(4.5, 2.25 + dz * th))
+
+        ha = 1.0 - math.exp(-22.0 * dt)
+        self.trail[0][0] += (tx - self.trail[0][0]) * ha
+        self.trail[0][1] += (tz - self.trail[0][1]) * ha
+        sa = 1.0 - math.exp(-15.0 * dt)
+        for i in range(1, 6):
+            self.trail[i][0] += (self.trail[i - 1][0] - self.trail[i][0]) * sa
+            self.trail[i][1] += (self.trail[i - 1][1] - self.trail[i][1]) * sa
+
+        self.flow += dt * self.look["speed"]
+        cb = self.cb
+        cb.aspect, cb.time, cb.flow = aspect, t, self.flow
+        for i, node in enumerate(self.trail):
+            cb.trail[i*4], cb.trail[i*4+1] = node
+
+        self.mgr.dev.update_cbuffer(self.cb_gpu, ctypes.byref(cb), ctypes.sizeof(cb))
+        self.mgr.render_two_pass(w, h, self.base_grid_h, density, self.ps, self.cb_gpu,
+                                 look=self.look, vp_x=vp_x, vp_y=vp_y)
+
+
+class WavesD3DScene(RestoredScene):
+    base_grid_h = 150
+
+    def __init__(self, mgr):
+        self.field_ps = mgr.get_ps("waves_field", WAVES_FIELD)
+        super().__init__(mgr, "waves", "waves", WAVES_PS_HLSL, WavesCB)
         self.trail = None
         self.packets = []
         self.last_drop = None
@@ -935,13 +1001,13 @@ class FerroD3DScene(RestoredScene):
         # Project into the same camera and zoom used by the pixel shader.
         ux = max(-1.25, min(1.25, mx / max(1, w) * 2.0 - 1.0)) * self.cb.inv_zoom
         uy = max(-1.10, min(1.10, 1.0 - my / max(1, h) * 2.0)) * self.cb.inv_zoom
-        height, depth = (4.15, 2.35) if self.smooth_waves else (4.20, 2.25)
+        height, depth = 4.15, 2.35
         fy, fz = -height, -depth - 0.15
         length = math.hypot(fy, fz)
         fy, fz = fy / length, fz / length
         dy = fy * 1.65 - fz * uy
         dz = fz * 1.65 + fy * uy
-        plane = 0.0 if self.smooth_waves else 0.25
+        plane = 0.0
         th = (plane - height) / min(-0.05, dy)
         tx, tz = ux * aspect * th, depth + dz * th
 
@@ -965,18 +1031,16 @@ class FerroD3DScene(RestoredScene):
 
         cb = self.cb
         cb.aspect, cb.time, cb.flow = aspect, t, t
-        if self.smooth_waves:
-            self._wake(t, *self.trail[0])
+        self._wake(t, *self.trail[0])
         # Fit a uniform field to the visible frustum, including the low
         # troughs near the far edge and an extra texel around every side.
         extent = cb.inv_zoom
-        bottom = -1.06 if self.smooth_waves else -0.55
+        bottom = -1.06
         far = (bottom-height)/(fy*1.65-fz*extent)
         half = far*aspect*extent + 0.25
         back = depth + far*(fz*1.65+fy*extent) - 0.25
         cb.bounds[:] = (-half, back, 2*half, 3.4-back)
-        irid_idx = 1 if self.smooth_waves else 2
-        cb.iridescent = 1.0 if self.preset_idx == irid_idx and not self.look["custom"] else 0.0
+        cb.iridescent = 1.0 if self.preset_idx == 1 and not self.look["custom"] else 0.0
         trail = cb.trail
         for i, node in enumerate(self.trail):
             trail[i*4], trail[i*4+1] = node

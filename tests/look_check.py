@@ -5,7 +5,8 @@ from pathlib import Path
 import numpy as np
 
 from render_check import d, D3D11SceneManager, Readback, _release
-from scene_catalog import DEFAULT_LOOK, INTERVALS, SCENE_LIST, STYLES, normalize_look
+from live_preview import LivePreview
+from scene_catalog import DEFAULT_LOOK, INTERVALS, SCENE_LIST, STYLES, SWATCHES, normalize_look
 import desktop_wallpaper as host
 
 
@@ -40,6 +41,12 @@ def look_test():
                 pair = list(colors)
                 pair[i] = "FF00FF"
                 assert (render(key, 4+i, colors=pair, custom=True) != custom).sum() > 300, (key, i)
+            # v1.0.0 lights the material with the two RGB values, including
+            # independent reflections. The default pair must reproduce preset 0.
+            # Black hole has a dedicated preset-only white photon ring.
+            if key != "blackhole":
+                same = render(key, 11, colors=list(SWATCHES[key][0]), custom=True)
+                assert np.array_equal(base, same), key
             styles = [render(key, 6+i, style=style) for i, (style, _) in enumerate(STYLES)]
             assert np.array_equal(base, styles[0])
             for i in range(len(styles)):
@@ -59,6 +66,44 @@ def look_test():
         out.destroy()
         dev.destroy()
         win.destroy()
+
+
+def preview_test():
+    dev = d.D3D11Device(bgra=True)
+    live = LivePreview(dev)
+    reader = Readback(dev, None, live.width, live.height)
+    try:
+        for key, _ in SCENE_LIST:
+            for colors in (["FF0000", "FF7A00"], ["000000"]*2, ["000000", "44EEFF"]):
+                look = dict(DEFAULT_LOOK, colors=colors, custom=True)
+                live.frame(key, 0, look, 0, paused=True)
+                preview = reader.capture(live.target[0])
+                scene = live.mgr.get(key, slot=2)
+                scene.look = look
+                w, h = live.width, live.height
+                scene.draw(0, live.t, w, h, w//2, h//2, .65)
+                assert np.array_equal(preview, reader.capture(live.target[0])), (key, colors)
+        print("GPU preview matches custom scene lighting on all 10 scenes")
+        # A palette edit must not advance the magnetic trail or leave the
+        # oil-slick shader active. Returning to a preset restores its exact frame.
+        for i, pair in enumerate(SWATCHES["ferro"]):
+            live.frame("ferro", i, DEFAULT_LOOK, 0, paused=True)
+            preset = reader.capture(live.target[0])
+            assert live.mgr.get("ferro").cb.iridescent == (i == 2)
+            look = dict(DEFAULT_LOOK, custom=True, colors=list(pair))
+            live.frame("ferro", i, look, 0, paused=True)
+            custom = reader.capture(live.target[0])
+            assert not live.mgr.get("ferro").cb.iridescent
+            assert np.array_equal(preset, custom) == (i != 2)
+            live.frame("ferro", 0, look, 0, paused=True)
+            assert np.array_equal(custom, reader.capture(live.target[0]))
+            live.frame("ferro", i, DEFAULT_LOOK, 0, paused=True)
+            assert np.array_equal(preset, reader.capture(live.target[0]))
+        print("Ferrofluid lights, oil slick and preset restoration OK")
+    finally:
+        _release(reader.tex)
+        live.close()
+        dev.destroy()
 
 
 def timing():
@@ -142,3 +187,4 @@ if __name__ == "__main__":
         timing()
         persistence()
         look_test()
+        preview_test()

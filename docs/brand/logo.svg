@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108" role="img" aria-label="ASCII Desktop">
-  <rect width="108" height="108" rx="22" fill="#050D11"/>
-  <path d="M4 59a50 11.5 0 0 1 100 0" transform="rotate(-20 54 59)" fill="none" stroke="#6EFBD1" stroke-width="5"/>
-  <path d="M16 89 47 16h15l31 73H73L54 40 36 89Z" fill="#F3F7FA"/>
-  <path d="M104 59a50 11.5 0 0 1-100 0" transform="rotate(-20 54 59)" fill="none" stroke="#6EFBD1" stroke-width="7"/>
-  <path d="m88 6 4 11 11 4-11 4-4 11-4-11-11-4 11-4Z" fill="#6EFBD1"/>
-</svg>

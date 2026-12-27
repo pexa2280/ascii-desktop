@@ -1,4 +1,4 @@
-"""Exercise Windows locale selection, a live Tk window, tray menus and native dialogs."""
+"""Exercise Windows locale selection, a native Direct2D window, tray menus and native dialogs."""
 
 import ast
 import ctypes
@@ -14,7 +14,8 @@ sys.path.insert(0, str(ROOT))
 import desktop_wallpaper as host
 import localization as loc
 from scene_catalog import CATALOG
-from settings_gui import SettingsView
+from settings_view import SettingsView
+from glass_window import Window
 
 CYRILLIC = re.compile("[А-Яа-яЁё]")
 
@@ -58,7 +59,8 @@ def selection():
 
 def coverage():
     # Russian is the source language. Fail when a new UI string lacks a translation.
-    for filename in ("desktop_wallpaper.py", "settings_gui.py", "scene_catalog.py", "d3d11_core.py"):
+    for filename in ("desktop_wallpaper.py", "hotkeys.py", "settings_gui.py", "scene_catalog.py", "d3d11_core.py",
+                     "settings_view.py", "settings_paint.py", "glass_controls.py"):
         tree = ast.parse((ROOT / filename).read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Constant) and isinstance(node.value, str) and CYRILLIC.search(node.value):
@@ -96,8 +98,6 @@ def menu_text(menu):
 
 
 def live_switch():
-    import tkinter as tk
-
     class Pipe:
         state = None
 
@@ -117,13 +117,13 @@ def live_switch():
     app = host.WallpaperApp(windowed=True)
     app.monitors = [SimpleNamespace(primary=(i == 0), hz=hz) for i, hz in enumerate((200, 60, 75))]
     app.tray = Mock()
-    root = tk.Tk()
-    root.withdraw()
-    view = SettingsView(root, Pipe(), app.gui.icon_path, host.SCENE_PRESETS, app.gui.snapshot())
+    view = SettingsView(Pipe(), app.gui.icon_path, app.gui.snapshot())
+    window = Window(view, app.gui.icon_path, hidden=True)
 
     def labels():
-        canvas = view.canvas
-        strings = [canvas.itemcget(i, "text") for i in canvas.find_all() if canvas.type(i) == "text"]
+        window.canvas.bounds = []
+        window.draw()
+        strings = [row[0] for row in window.canvas.bounds]
         if app.cfg["language"] == "en":
             assert not CYRILLIC.search(" ".join(strings)), strings
         return strings
@@ -137,39 +137,42 @@ def live_switch():
     try:
         for lang in ("en", "ru"):
             english = lang == "en"
+            select("page", "look")
             view.activate("color", 1)
             view.poll()
             before = view.look().copy()
             assert ("Done" if english else "Готово") in select("language", lang)
             assert view.editing == view.scene() and view.look() == before
-            assert root.title().endswith("Settings" if english else "Настройки")
+            assert window.last_title.endswith("Settings" if english else "Настройки")
             assert app.tray.title == app._tray_title()
             assert app.tray.update_menu.called
             items = list(menu_text(app.tray.menu))
             assert bool(CYRILLIC.search(" ".join(items))) != english
             for key in "SCMPQ":
                 assert any("Ctrl+Alt+" + key in text for text in items)
+            select("cancel_color")
+            select("page", "scenes")
             for _, short, extended, key in CATALOG:
                 assert loc.translate(lang, short) in labels()
                 name = loc.translate(lang, extended)
                 assert items.count(name) == 2 and f"{name}\tCtrl+Alt+{key}" in items
             with patch.object(host, "detect_language", side_effect=AssertionError):
                 assert host.load_settings(False, 3)["language"] == lang
-            select("cancel_color")
+            select("page", "look")
             for scene, presets in host.SCENE_PRESETS.items():
                 select("scene", scene)
                 for i in range(len(presets)):
                     select("set_color", i)
-            assert ("Displays" if english else "Мониторы") in select("tab", "system")
+            assert ("Displays" if english else "Экраны") in select("page", "screens")
             select("toggle_pause")
             select("toggle_pause")
             select("fps_mode", "60")
             select("fps_mode", "auto")
             select("slot", 2)
             select("slot", 0)
-            select("tab", "scene")
-            assert "Ctrl + Alt + Q" in select("help")
-            select("help")
+            keys = select("page", "keys")
+            assert all(combo in keys for combo in host.hotkeys.DEFAULTS.values())
+            select("page", "settings")
             select("language", "invalid")
             assert host.read_settings()["language"] == lang
             for exc in (host.GraphicsError("Test", -1), OSError("System error"),
@@ -182,6 +185,7 @@ def live_switch():
                 if english:
                     assert not CYRILLIC.search(message.rsplit("\n", 1)[0])
     finally:
+        window.close()
         view.close()
     print("EN / RU switching, all palettes, three displays, shortcuts, tray and dialogs OK")
 

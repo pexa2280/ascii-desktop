@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image
 
 from render_check import ROOT, REMASTER, ORBIT_VIEWS, Readback, d, D3D11SceneManager, _release
-from scene_catalog import PAIRS, HOTKEYS
+from scene_catalog import PAIRS, HOTKEYS, THUMBNAILS
 from new_scenes import SHADERS
 
 
@@ -26,8 +26,11 @@ def run(w, h, density, gallery=False):
                 sc = mgr.get(key, slot)
                 sc.preset_idx = palette
                 sc.look = dict(sc.look, zoom=zoom)
-                for k in range(12):
-                    sc.draw(1/30, t-(11-k)/30, w, h, int(w*x), int(h*y),
+                # Classic ferrofluid integrates dt from activation, independently
+                # of the renderer's wall clock. Advance it to the requested pose.
+                steps = round(t*30) if key == "ferro" else 12
+                for k in range(steps):
+                    sc.draw(1/30, t-(steps-1-k)/30, w, h, int(w*x), int(h*y),
                             density)
                 data = reader.capture()
                 assert out.present() in (0, d.DXGI_STATUS_OCCLUDED)
@@ -35,7 +38,7 @@ def run(w, h, density, gallery=False):
                 return data[:, :, :3].copy()
 
             if gallery:
-                sheet.paste(Image.fromarray(render(0, *views[key])), (0, h*i))
+                sheet.paste(Image.fromarray(render(0, *THUMBNAILS[key])), (0, h*i))
                 continue
             base = render(0)
             left = render(14, 0.08, 0.20)
@@ -103,7 +106,7 @@ def run(w, h, density, gallery=False):
 
 if __name__ == "__main__":
     assert len(set(HOTKEYS.values())) == len(HOTKEYS)
-    assert SHADERS.keys() | REMASTER.keys() == PAIRS.keys()
+    assert SHADERS.keys() | set(REMASTER) == PAIRS.keys()
     if "--gallery" in sys.argv:
         run(1280, 720, 1.05, True)
         if "--span" in sys.argv:

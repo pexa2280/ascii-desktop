@@ -184,7 +184,8 @@ class Renderer:
                 # This chain retains its last complete frame until the next Present.
                 screen.due = screen.last = 0.0
                 continue
-            rate = min(fps, v.hz) if app.fps_mode == "auto" else fps
+            # Each physical output has its own deadline, including fixed rates.
+            rate = min(fps, v.hz)
             period = 1.0 / rate
             if now + 0.00025 >= screen.due or period < screen.period:
                 dt = min(0.05, max(0.0001, now - screen.last)) if screen.last else period

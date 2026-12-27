@@ -18,6 +18,15 @@ EXE = ROOT / "dist" / "ASCII-Desktop.exe"
 def contents():
     archive = CArchiveReader(str(EXE))
     names = {name.replace("\\", "/"): name for name in archive.toc}
+    python = archive.open_embedded_archive("PYZ.pyz").toc
+    for module in ("glass_canvas", "glass_controls", "glass_window", "settings_view", "settings_paint",
+                   "glass_composer", "glass_shader", "live_preview", "glass_backdrop",
+                   "hotkeys", "saved_colors"):
+        assert module in python, module
+    assert "wallpaper_share" not in python and "palette_hlsl" not in python
+    assert not any(name.startswith(("tkinter", "_tkinter")) for name in python)
+    assert not any("tkinter" in n or n.startswith(("_tk_data/", "_tcl_data/"))
+                   for n in names)
     for path in names:
         basename = path.rsplit("/", 1)[-1].lower()
         assert basename not in ("settings.json", "running.pid"), path

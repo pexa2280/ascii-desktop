@@ -20,7 +20,7 @@ from d3d11_core import (
 
 from scene_catalog import SCENE_LIST, STYLES, DEFAULT_LOOK, rgb
 from new_scenes import MotionScene, PRESETS as MOTION_PRESETS
-from remastered_scenes import AbyssalD3DScene, FerroD3DScene, RestoredScene
+from remastered_scenes import AbyssalD3DScene, FerroD3DScene, RestoredScene, WavesD3DScene
 
 
 # =============================================================================
@@ -395,7 +395,7 @@ class D3D11SceneManager:
         return self._ps_cache[key]
 
     def liquid_field(self, aspect, ps, cb):
-        # One transient target per aspect class, reused by both scenes and slots.
+        # One transient target per aspect class, reused by all waves slots.
         width = 448 if aspect > 2.2 else 256
         if width not in self._fields:
             self._fields[width] = self.dev.create_render_target(width, 160, DXGI_FORMAT_R16G16B16A16_FLOAT)
@@ -451,8 +451,10 @@ class D3D11SceneManager:
             if key in ("abyssal", "crimson"):
                 self._scenes[skey] = AbyssalD3DScene(self, single_eye=key == "crimson",
                                                      eye_mirror=-1.0 if slot % 2 else 1.0)
-            elif key in ("ferro", "waves"):
-                self._scenes[skey] = FerroD3DScene(self, smooth_waves=key == "waves")
+            elif key == "ferro":
+                self._scenes[skey] = FerroD3DScene(self)
+            elif key == "waves":
+                self._scenes[skey] = WavesD3DScene(self)
             elif key == "blackhole":
                 self._scenes[skey] = BlackHoleD3DScene(self)
             else:

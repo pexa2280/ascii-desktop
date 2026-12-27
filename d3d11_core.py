@@ -386,9 +386,12 @@ class NativeWin32Window:
         return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
 
     @staticmethod
-    def pump_messages() -> None:
+    def pump_messages(on_hotkey=None) -> None:
         msg = MSG()
         while user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 1):
+            if msg.message == 0x0312 and on_hotkey is not None:  # WM_HOTKEY
+                on_hotkey(msg.wParam, msg.lParam)
+                continue
             user32.TranslateMessage(ctypes.byref(msg))
             user32.DispatchMessageW(ctypes.byref(msg))
 
@@ -468,7 +471,8 @@ class DXGIOutput:
 class D3D11Device:
     """Shared immediate context, shaders and textures. All calls on the render thread."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, bgra=False) -> None:
+        self.bgra = bgra
         self.dev = ctypes.c_void_p()
         self.ctx = ctypes.c_void_p()
         self.factory = ctypes.c_void_p()
@@ -484,7 +488,7 @@ class D3D11Device:
         requested = wintypes.UINT(D3D_FEATURE_LEVEL_11_0)
         actual = wintypes.UINT()
         hr = _device_factory()(
-            None, D3D_DRIVER_TYPE_HARDWARE, None, 0, ctypes.byref(requested), 1, D3D11_SDK_VERSION,
+            None, D3D_DRIVER_TYPE_HARDWARE, None, 0x20 if self.bgra else 0, ctypes.byref(requested), 1, D3D11_SDK_VERSION,
             ctypes.byref(self.dev), ctypes.byref(actual), ctypes.byref(self.ctx))
         if (hr & 0xffffffff) == 0x887A0004 or (hr == 0 and actual.value < requested.value):
             raise UnsupportedGraphics(

@@ -10,7 +10,8 @@ root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root))
 import desktop_wallpaper as host
 from d3d11_core import DXGIOutput, D3D11Device, GraphicsError, NativeWin32Window
-from settings_gui import SettingsView
+from settings_view import SettingsView
+from glass_window import Window
 from win_desktop import user32
 
 
@@ -30,92 +31,87 @@ def legacy_config():
 
 
 def settings(app):
-    import tkinter as tk
-
     class LocalPipe:
         def send(self, command):
             app._post(*command)
+            app._handle_commands()
 
-    window = tk.Tk()
-    window.withdraw()
-    view = SettingsView(window, LocalPipe(), app.gui.icon_path, host.SCENE_PRESETS, app.gui.snapshot())
-    window.update()
-    for secondary in range(min(3, len(app.monitors))):
-        view.activate("slot", secondary)
-        for row, (key, _) in enumerate(host.SCENE_LIST):
-            view.activate(("scene", "scene2", "scene3")[secondary], key)
-            app._handle_commands()
-            for idx in range(len(host.SCENE_PRESETS[key])):
-                view.activate(("set_color", "set_color2", "set_color3")[secondary], idx)
-                app._handle_commands()
-                view.state = app.gui.snapshot()
-                view.paint()
-                assert view.photo_id == (key, idx)
-                assert view.photo and view.sheet
-                bounds = (idx*312, row*176, (idx+1)*312, (row+1)*176)
-                assert view.sheet.crop(bounds).getbbox()
-    # Simulate an actual press, drag and release without moving the OS cursor.
-    from types import SimpleNamespace
-    def slide(a, b, y):
-        pos = lambda x: SimpleNamespace(x=view.px(x), y=view.px(y))
-        view.press(pos(a))
-        view.drag(pos(b))
-        view.release(pos(b))
-        app._handle_commands()
-    for secondary in range(min(3, len(app.monitors))):
-        view.activate("slot", secondary)
-        key = view.scene()
-        slide(579, 806, 282)
-        slide(577, 554, 326)
-        slide(600, 554, 370)
-        view.activate("style", "blocks")
-        for index in (0, 1):
-            view.activate("color", index)
-            slide(510, 535 + index*200, 479)
-            slide(526, 763, 314)
-        view.activate("done_color")
-        app._handle_commands()
-        look = app.cfg["looks"][key]
-        assert (look["speed"], look["zoom"], look["brightness"]) == (2.5, .7, .05)
-        assert look["style"] == "blocks" and look["custom"]
-        assert look["colors"][0] != look["colors"][1]
-        view.activate("color", 1)
-        slide(750, 804, 478)
-        view.activate("cancel_color")
-        app._handle_commands()
-        assert app.cfg["looks"][key] == look
-        view.activate("reset_look", key)
-        app._handle_commands()
-        assert key not in app.cfg["looks"]
+    view = SettingsView(LocalPipe(), app.gui.icon_path, app.gui.snapshot())
+    window = Window(view, app.gui.icon_path, hidden=True)
+
+    def sync():
         view.state = app.gui.snapshot()
-    view.activate("tab", "system")
-    for minutes in (15, 30, 60, 0):
-        view.activate("interval", minutes)
-        app._handle_commands()
-        assert app.cfg["interval"] == minutes
-    for value in (0.65, 1.0, 1.35):
-        view.set_density(value)
-        view.flush_density()
-        app._handle_commands()
-        assert app.density == value
-    for key in ("auto", "30", "60", "120", "auto"):
-        view.activate("fps_mode", key)
-        app._handle_commands()
-        assert app.fps_mode == key
-    for action, attr in (("toggle_autopause", "auto_pause_enabled"), ("toggle_pause", "manual_paused"),
-                         ("toggle_battery_eco", "battery_eco_enabled")):
-        for _ in range(2):
-            old = getattr(app, attr)
-            view.activate(action)
-            app._handle_commands()
-            assert getattr(app, attr) != old
-    for idx in range(3):
-        view.activate("pupil_mode", idx)
-        app._handle_commands()
-        assert app._pupil_mode == idx
-    view.activate("help")
-    view.close()
-    print("GUI controls and palettes OK", flush=True)
+        window.draw()
+
+    def select(action, value=None):
+        view.activate(action, value)
+        sync()
+
+    def slide(name, u, v=.5):
+        x, y, width, height = view.bounds((name, None))
+        view.press(x+width*.4, y+height*.4)
+        view.pointer(x+u*width, y+v*height)
+        view.release()
+        sync()
+
+    try:
+        for secondary in range(min(3, len(app.monitors))):
+            select("slot", secondary)
+            for key, _ in host.SCENE_LIST:
+                select("select", key)
+                assert view.scene() == key
+                for idx in range(len(host.SCENE_PRESETS[key])):
+                    select("preset", idx)
+                    assert view.index(key) == idx
+                    assert view.tiles[key, idx].getbbox()
+        select("page", "look")
+        for secondary in range(min(3, len(app.monitors))):
+            select("slot", secondary)
+            key = view.scene()
+            slide("speed", 1)
+            slide("zoom", 0)
+            slide("brightness", 0)
+            select("style", "blocks")
+            for index in (0, 1):
+                select("color", index)
+                slide("hue", .25+index*.4)
+                slide("shade", .8, .25)
+            select("done_color")
+            look = app.cfg["looks"][key]
+            assert (look["speed"], look["zoom"], look["brightness"]) == (2.5, .7, .05)
+            assert look["style"] == "blocks" and look["custom"]
+            assert look["colors"][0] != look["colors"][1]
+            select("color", 1)
+            slide("hue", .95)
+            select("cancel_color")
+            assert app.cfg["looks"][key] == look
+            select("reset_look", key)
+            assert key not in app.cfg["looks"]
+        for value in (.65, 1., 1.35):
+            slide("density", (value-.65)/.7)
+            assert app.density == value
+        for idx in range(3):
+            select("pupil_mode", idx)
+            assert app._pupil_mode == idx
+        select("page", "screens")
+        for minutes in (0, 15, 30, 60, 0):
+            select("interval", minutes)
+            assert app.cfg["interval"] == minutes
+        for key in (*host.frame_rates.options(app.native_hz), "auto"):
+            select("fps_mode", key)
+            assert app.fps_mode == key
+        for action, attr in (("toggle_autopause", "auto_pause_enabled"), ("toggle_pause", "manual_paused"),
+                             ("toggle_battery_eco", "battery_eco_enabled")):
+            for _ in range(2):
+                old = getattr(app, attr)
+                select(action)
+                assert getattr(app, attr) != old
+        select("page", "keys")
+        select("page", "settings")
+    finally:
+        window.close()
+        view.close()
+    print("Native controls and palettes OK", flush=True)
 
     for _ in range(2):
         app.gui.open_or_focus()
@@ -210,7 +206,7 @@ def recovery():
             app._post("quit")
         return present(output, *args)
 
-    with patch.object(DXGIOutput, "present", flaky), patch.object(host, "poll_ctrl_alt_key", return_value=False):
+    with patch.object(DXGIOutput, "present", flaky), patch.object(app.shortcuts, "poll", return_value=()):
         app.run()
     assert calls >= 12 and not NativeWin32Window._windows
     print("Tray, windowed mode and recovery after access denial/device loss OK", flush=True)
@@ -220,23 +216,29 @@ def shortcuts():
     app = host.WallpaperApp(windowed=True)
     app.monitor_mode = "dual_sync"
     events = iter("123456789HCMPPSSQ")
-    current = None
     seen = []
+    pump = NativeWin32Window.pump_messages
+    dll = host.ctypes.windll
 
-    def key_down(vk):
-        nonlocal current
-        if vk == 0x31:
-            current = None if current else next(events, "Q")
-        return current is not None and vk == ord(current)
+    def messages(callback):
+        if app.shortcuts.registered:
+            vk = ord(next(events))
+            ident = next(i for i, (_, mask, code) in app.shortcuts.registered.items() if code == vk)
+            assert dll.user32.PostThreadMessageW(dll.kernel32.GetCurrentThreadId(),
+                                                 0x312, ident, (vk << 16) | 3)
+        pump(callback)
 
     def post(cmd, val=None):
         seen.append((cmd, val))
         app.cmd_queue.put((cmd, val))
 
-    # Inject only at the keyboard input boundary. Do not send keys to other apps.
-    with patch.object(host, "poll_ctrl_alt_key", key_down), patch.object(app, "_post", post), \
+    # Post to our own test thread. Do not reserve shortcuts or send keys to other apps.
+    with patch.object(dll.user32, "RegisterHotKey", return_value=True), \
+            patch.object(dll.user32, "UnregisterHotKey"), patch.object(host.hotkeys, "_text_chord", return_value=False), \
+            patch.object(NativeWin32Window, "pump_messages", messages), patch.object(app, "_post", post), \
             patch.object(app.gui, "open_or_focus") as focus:
         app.run()
+    assert not app.shortcuts.registered
     assert [v for k, v in seen if k == "scene"] == [k for k, _ in host.SCENE_LIST]
     assert [k for k, _ in seen[len(host.SCENE_LIST):]] == [
         "next_color", "cycle_monitor_mode", "toggle_pause", "toggle_pause", "open_gui", "open_gui", "quit"]

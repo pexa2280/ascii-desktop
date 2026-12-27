@@ -1,5 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="127" height="30" viewBox="0 0 127 30" role="img" aria-label="Direct3D 11">
-  <rect x=".5" y=".5" width="126" height="29" rx="6" fill="#0B151D" stroke="#29434B"/>
-  <g fill="none" stroke="#6EFBD1" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m17 6 8 4.5v9L17 24l-8-4.5v-9ZM9 10.5l8 4.5 8-4.5M17 15v9"/></g>
-  <text x="33" y="20" font-family="Segoe UI,Arial,sans-serif" font-weight="600" font-size="13" fill="#E5F2F3">Direct3D 11</text>
-</svg>

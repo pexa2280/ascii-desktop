@@ -5,16 +5,18 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from glass_shader import MATERIAL
+from live_preview import HALF_SIZE
 from d3d11_core import compile_hlsl, shader_id, FULLSCREEN_VS_HLSL
 from d3d11_scenes import COMPOSITE_PS_HLSL, NOISE_GRID_PS_HLSL, BLACKHOLE_PS_HLSL
 from new_scenes import COMMON, SHADERS, LINK_POSITIONS
-from remastered_scenes import (EYES_SWARM_PS_HLSL, FERRO_FIELD, FERRO_PS_HLSL,
+from remastered_scenes import (EYES_SWARM_PS_HLSL, FERRO_PS_HLSL,
                                WAVES_FIELD, WAVES_PS_HLSL)
 
 
 def bake():
-    shaders = [COMPOSITE_PS_HLSL, NOISE_GRID_PS_HLSL, BLACKHOLE_PS_HLSL,
-               COMMON + LINK_POSITIONS, EYES_SWARM_PS_HLSL, FERRO_FIELD, FERRO_PS_HLSL,
+    shaders = [MATERIAL, HALF_SIZE, COMPOSITE_PS_HLSL, NOISE_GRID_PS_HLSL, BLACKHOLE_PS_HLSL,
+               COMMON + LINK_POSITIONS, EYES_SWARM_PS_HLSL, FERRO_PS_HLSL,
                WAVES_FIELD, WAVES_PS_HLSL]
     shaders.extend(COMMON + src for _, src in SHADERS.values())
     path = ROOT / "build" / "shaders.zip"

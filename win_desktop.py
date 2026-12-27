@@ -139,8 +139,6 @@ RDW_ERASE = 0x0004
 RDW_ALLCHILDREN = 0x0080
 RDW_UPDATENOW = 0x0100
 
-VK_CONTROL = 0x11
-VK_MENU = 0x12
 
 _SHELL_CLASSES = {
     "Progman",
@@ -565,18 +563,6 @@ def get_cursor_position() -> Tuple[int, int]:
     if not user32.GetCursorPos(ctypes.byref(pt)):
         return 0, 0
     return int(pt.x), int(pt.y)
-
-
-def poll_ctrl_alt_key(vk_code: int) -> bool:
-    """Returns True if Ctrl + Alt + vk_code is currently held."""
-    if not (user32.GetAsyncKeyState(VK_CONTROL) & 0x8000):
-        return False
-    if not (user32.GetAsyncKeyState(VK_MENU) & 0x8000):
-        return False
-    # AltGr is reported as Ctrl+Right Alt, e.g. AltGr+Q types @ on German keyboards.
-    if user32.GetAsyncKeyState(0xA5) & 0x8000 and not user32.GetAsyncKeyState(0xA4) & 0x8000:
-        return False
-    return bool(user32.GetAsyncKeyState(vk_code) & 0x8000)
 
 
 # -----------------------------------------------------------------------------
